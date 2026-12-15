@@ -308,7 +308,7 @@ function renderLibrary() {
   newView();
   page(`${header('คลังอาหาร', `${FOODS.length} เมนู · แคลเป็นค่าประมาณตัวอย่าง`)}
     <input id="s" type="search" placeholder="ค้นหาเมนู เช่น กะเพรา" aria-label="ค้นหาเมนู">
-    <div class="row" style="flex-wrap:wrap;gap:4px">${['ทั้งหมด', ...CATS, 'ของฉัน'].map((c, i) => `<button data-c="${i - 1}">${c}</button>`).join('')}</div>
+    <div class="grid" style="--n:3;gap:6px">${['ทั้งหมด', ...CATS, 'ของฉัน'].map((c, i) => `<button data-c="${i - 1}" style="padding:0 4px;font-size:14px">${c}</button>`).join('')}</div>
     <span class="mute">แตะเมนูเพื่อบันทึกลงวันนี้</span>
     <div class="grid" style="--n:3" id="grid"></div><button id="new">+ เพิ่มเมนู</button>`);
   const show = () => {
