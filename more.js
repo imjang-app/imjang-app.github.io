@@ -94,9 +94,48 @@ function renderAi(day, goal, get, save) {
   draw();
 }
 
+/* ---------- กราฟความก้าวหน้า ---------- */
+ICONS.chart = '<path d="M20 22v58h62" fill="none"/><path d="M30 66l16-18 13 9 20-27" fill="none"/>';
+function weightChart(points) {
+  // points: [[วันที่, กก.]] เรียงจากเก่าไปใหม่
+  const values = points.map((p) => p[1]);
+  const low = Math.min(...values) - 0.5, high = Math.max(...values) + 0.5;
+  const first = at(points[0][0]).getTime(), span = at(points[points.length - 1][0]).getTime() - first;
+  const x = (d) => (span ? 36 + ((at(d).getTime() - first) / span) * 272 : 172);
+  const y = (v) => 14 + ((high - v) / (high - low)) * 108;
+  const line = points.map(([d, v]) => `${x(d).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 320 150" width="100%" role="img" aria-label="กราฟน้ำหนัก">
+    ${[high - 0.5, low + 0.5].map((v) => `<line x1="34" x2="312" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--line)" stroke-dasharray="4 4"/><text x="0" y="${y(v) + 4}" font-size="11" style="fill:var(--mute)">${Math.round(v * 10) / 10}</text>`).join('')}
+    <polyline points="${line}" fill="none" style="stroke:var(--acc)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    ${points.map(([d, v]) => `<circle cx="${x(d)}" cy="${y(v)}" r="4" style="fill:var(--acc)"/>`).join('')}
+    ${[points[0], points[points.length - 1]].slice(0, span ? 2 : 1).map(([d], i) => `<text x="${x(d)}" y="144" font-size="11" text-anchor="${span ? (i ? 'end' : 'start') : 'middle'}" style="fill:var(--mute)">${thDate(d)}</text>`).join('')}
+  </svg>`;
+}
+async function renderProgress() {
+  const v = newView();
+  const day = today();
+  // น้ำหนัก 3 เดือนล่าสุด
+  const months = [day.slice(0, 7)];
+  for (let i = 0; i < 2; i++) months.push(addDays(months[i] + '-01', -1).slice(0, 7));
+  const [rows, ...logs] = await Promise.all([q(mine('food_logs').gte('day', addDays(day, -6)).lte('day', day)), ...months.map((m) => kvGet('weight:' + m, {}))]);
+  if (v !== S.view) return;
+  const points = Object.entries(Object.assign({}, ...logs)).sort((a, b) => a[0].localeCompare(b[0]));
+  const change = points.length > 1 ? Math.round((points[points.length - 1][1] - points[0][1]) * 10) / 10 : 0;
+  const goal = target(S.body);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));
+  const kcal = days.map((d) => rows.filter((r) => r.day === d).reduce((a, r) => a + r.kcal, 0));
+  const top = Math.max(goal, ...kcal);
+  page(`${header('ความก้าวหน้า', 'น้ำหนักและแคลของคุณ', 'health', false)}${trackbar('progress')}
+    <div class="card"><div class="between"><h2>น้ำหนัก</h2><span class="acc">${points.length > 1 ? (change === 0 ? 'เท่าเดิม' : (change < 0 ? 'ลดลง ' : 'เพิ่มขึ้น ') + Math.abs(change) + ' กก.') : ''}</span></div>
+      ${points.length ? weightChart(points) : '<span class="mute">ยังไม่มีข้อมูล บันทึกน้ำหนักได้ที่หน้าหลัก</span>'}
+      ${points.length === 1 ? '<span class="tiny">บันทึกอีกวันจะเห็นเป็นเส้นกราฟ</span>' : ''}</div>
+    <div class="card"><div class="between"><h2>แคล 7 วัน</h2><span class="tiny">เป้า ${num(goal)}</span></div>
+      <div class="grid" style="--n:7;gap:6px;align-items:end">${days.map((d, i) => `<div class="col center" style="gap:4px"><span class="tiny" style="font-size:10px">${kcal[i] ? num(kcal[i]) : ''}</span><div style="width:100%;height:${Math.max(4, Math.round((kcal[i] / top) * 100))}px;border-radius:6px;background:${kcal[i] > goal ? 'var(--bad)' : 'var(--acc)'}"></div><span class="tiny">${at(d).getDate()}</span></div>`).join('')}</div></div>`);
+}
+
 /* ---------- สุขภาพ ---------- */
 function trackbar(cur) {
-  return `<div class="track">${[['workout', 'dumbbell', 'ออกกำลัง'], ['fasting', 'moon', 'IF'], ['period', 'drop', 'ประจำเดือน'], ['bowel', 'poo', 'ขับถ่าย'], ['body', 'tape', 'สัดส่วน']].map(([k, i, t]) => `<button data-back="${k}" class="${k === cur ? 'on' : ''}">${pic(i, 44)}<span>${t}</span></button>`).join('')}</div>`;
+  return `<div class="track">${[['progress', 'chart', 'กราฟ'], ['workout', 'dumbbell', 'ออกกำลัง'], ['fasting', 'moon', 'IF'], ['period', 'drop', 'ประจำเดือน'], ['bowel', 'poo', 'ขับถ่าย'], ['body', 'tape', 'สัดส่วน']].map(([k, i, t]) => `<button data-back="${k}" class="${k === cur ? 'on' : ''}">${pic(i, 44)}<span>${t}</span></button>`).join('')}</div>`;
 }
 async function renderHealth() {
   const v = newView();
@@ -315,6 +354,11 @@ function renderBody() {
       await q(db.from('body').update({ weight: S.body.weight, waist: S.body.waist }).eq('user_id', S.user.id));
       await kvSet('extra', S.extra);
       await kvSet('measure:' + today(), vals);
+      // ให้ประวัติน้ำหนักบนหน้าแรกตรงกัน
+      if (vals.weight) {
+        const key = 'weight:' + today().slice(0, 7);
+        await kvSet(key, { ...(await kvGet(key, {})), [today()]: vals.weight });
+      }
       toast('บันทึกแล้ว');
       go('body');
     };

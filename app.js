@@ -88,8 +88,19 @@ let homePage = 0;
 async function renderHome() {
   const v = newView();
   const day = today();
-  const [foods, water, diet] = await Promise.all([q(mine('food_logs').eq('day', day).order('id')), q(mine('water_logs').eq('day', day)), kvGet('diet', { lift: false })]);
+  // น้ำหนักรายวันเก็บแยกเป็นรายเดือน จะได้เทียบกับครั้งก่อนได้
+  const monthKey = 'weight:' + day.slice(0, 7);
+  const lastMonthKey = 'weight:' + addDays(day.slice(0, 8) + '01', -1).slice(0, 7);
+  const [foods, water, diet, weights, lastMonth] = await Promise.all([q(mine('food_logs').eq('day', day).order('id')), q(mine('water_logs').eq('day', day)), kvGet('diet', { lift: false }), kvGet(monthKey, {}), kvGet(lastMonthKey, {})]);
   if (v !== S.view) return;
+  const history = { ...lastMonth, ...weights };
+  const prevDay = Object.keys(history).filter((d) => d < day).sort().pop();
+  const weightNote = () => {
+    const now = weights[day];
+    if (!now) return prevDay ? `ครั้งก่อน ${history[prevDay]} กก. (${thDate(prevDay)})` : 'ยังไม่ได้ชั่งวันนี้';
+    const d = prevDay ? Math.round((now - history[prevDay]) * 10) / 10 : 0;
+    return 'บันทึกแล้ว' + (prevDay ? (d === 0 ? ' · เท่าครั้งก่อน' : ` · ${d < 0 ? 'ลดลง' : 'เพิ่มขึ้น'} ${Math.abs(d)} กก.`) : '');
+  };
   const eaten = foods.reduce((a, x) => a + x.kcal, 0);
   const goal = target(S.body);
   const left = goal - eaten;
@@ -128,6 +139,9 @@ async function renderHome() {
   };
   page(`${header('วันนี้', thDate(day) + ' · ' + esc(S.me.username))}
     <div class="card"><div id="big" class="col"></div><div class="dots">${[0, 1].map((i) => `<button class="plain" data-pg="${i}" aria-label="หน้า ${i + 1}" style="width:44px"><i></i></button>`).join('')}</div></div>
+    <form class="card" id="wf"><div class="between"><h2>น้ำหนักวันนี้ (กก.)</h2><span class="tiny">${weightNote()}</span></div>
+    <div class="row"><input id="kg" type="text" inputmode="decimal" autocomplete="off" aria-label="น้ำหนักวันนี้" placeholder="${esc(S.body.weight)}" value="${weights[day] ?? ''}" style="text-align:center;font-weight:600"><button class="pri" style="flex-shrink:0">บันทึก</button></div>
+    <button type="button" class="link" data-back="progress">ดูกราฟความก้าวหน้า</button></form>
     <div class="card"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal</span></div>
     ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div><div class="tiny">${MEALS[x.meal]}</div></div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
     <div class="grid"><button class="pri" id="add">${ui('log')} บันทึก</button><button id="lib">${ui('book')} คลังอาหาร</button></div>`);
@@ -135,6 +149,16 @@ async function renderHome() {
   on('[data-pg]', (el) => { homePage = Number(el.dataset.pg); draw(); });
   $('#add').onclick = () => { S.day = day; go('diary'); };
   $('#lib').onclick = () => go('library');
+  $('#wf').onsubmit = async (e) => {
+    e.preventDefault();
+    const n = Math.round(Number($('#kg').value.trim().replace(',', '.')) * 10) / 10;
+    if (!(n >= 25 && n <= 300)) return toast('กรอกน้ำหนัก 25–300 กก.');
+    await q(db.from('body').update({ weight: n }).eq('user_id', S.user.id));
+    await kvSet(monthKey, { ...weights, [day]: n });
+    S.body.weight = n;
+    toast('บันทึกน้ำหนักแล้ว');
+    go('home');
+  };
 }
 
 /* ---------- ไดอารี่ ---------- */
@@ -371,9 +395,10 @@ const SCREENS = {
   home: renderHome, diary: renderDiary, library: renderLibrary, me: renderMe,
   plan: () => renderPlan(), health: () => renderHealth(), workout: () => renderWorkout(), exercise: () => renderExercise(),
   fasting: () => renderFasting(), period: () => renderPeriod(), bowel: () => renderBowel(), body: () => renderBody(), refs: () => renderRefs(),
+  progress: () => renderProgress(),
 };
 const NAV = [['diary', 'log', 'บันทึก'], ['library', 'book', 'คลังอาหาร'], ['home', 'home', 'หน้าหลัก'], ['plan', 'cal', 'วางแผน'], ['health', 'heart', 'สุขภาพ']];
-const UNDER_HEALTH = ['workout', 'exercise', 'fasting', 'period', 'bowel', 'body'];
+const UNDER_HEALTH = ['progress', 'workout', 'exercise', 'fasting', 'period', 'bowel', 'body'];
 function drawNav() {
   const cur = UNDER_HEALTH.includes(S.tab) ? 'health' : S.tab;
   $('#nav').hidden = false;
