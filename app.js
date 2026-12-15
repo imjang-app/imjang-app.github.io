@@ -19,6 +19,44 @@ function renderInstall(back) {
   $('#bk').onclick = back;
 }
 
+/* ---------- ดึงน้ำหนักจากเครื่องชั่ง ผ่านแอปสุขภาพของ iPhone ---------- */
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+// รับเฉพาะข้อความที่เป็นน้ำหนักล้วน ๆ เช่น "65.2" หรือ "143 lb" กันบันทึกของอื่นที่ค้างในคลิปบอร์ด
+function parseWeight(text) {
+  const m = /^\s*(\d{2,3}(?:[.,]\d+)?)\s*(kg|กก\.?|lbs?)?\s*$/i.exec(String(text));
+  if (!m) return null;
+  const n = Math.round(Number(m[1].replace(',', '.')) * (/^lb/i.test(m[2] || '') ? 0.45359237 : 1) * 10) / 10;
+  return n >= 25 && n <= 300 ? n : null;
+}
+async function saveWeight(n) {
+  const day = today(), key = 'weight:' + day.slice(0, 7);
+  await q(db.from('body').update({ weight: n }).eq('user_id', S.user.id));
+  await kvSet(key, { ...(await kvGet(key, {})), [day]: n });
+  S.body.weight = n;
+}
+function renderScale() {
+  newView();
+  const steps = (title, list) => `<div class="card"><h2>${title}</h2><ol style="margin:0;padding-left:20px;line-height:1.9">${list.map((x) => `<li>${x}</li>`).join('')}</ol></div>`;
+  page(`${header('เชื่อมเครื่องชั่ง', 'ดึงน้ำหนักผ่านแอปสุขภาพ', 'home', false)}
+    <div class="card"><span>ชั่งเสร็จแล้วกดตามลำดับ</span>
+      <button id="run">1. ดึงจากแอปสุขภาพ</button><span class="tiny">แอปคำสั่งลัดจะเปิดขึ้น เสร็จแล้วสลับกลับมาที่อิ่มจัง</span>
+      <button class="pri" id="paste">2. วางและบันทึกน้ำหนัก</button><span class="tiny">ถ้า iPhone ถาม ให้แตะ "วาง"</span></div>
+    ${steps('ตั้งค่าครั้งเดียว: แอปเครื่องชั่ง', ['ในแอปของเครื่องชั่ง เปิดการเชื่อมกับ <b>แอปสุขภาพ (Apple Health)</b> และอนุญาตน้ำหนัก', 'ชั่ง 1 ครั้ง แล้วดูว่าตัวเลขขึ้นในแอปสุขภาพ'])}
+    ${steps('ตั้งค่าครั้งเดียว: คำสั่งลัด', ['เปิดแอป <b>คำสั่งลัด</b> แตะ <b>+</b>', 'เพิ่มการกระทำ <b>ค้นหาตัวอย่างสุขภาพ</b> (Find Health Samples) เลือกประเภท <b>น้ำหนัก</b>', 'เพิ่มตัวกรอง <b>วันที่เริ่มต้น เป็น วันนี้</b> เรียงล่าสุดก่อน จำกัด <b>1</b> รายการ', 'เพิ่ม <b>รับรายละเอียดของตัวอย่างสุขภาพ</b> (Get Details of Health Sample) เลือก <b>ค่า</b>', 'เพิ่ม <b>คัดลอกไปยังคลิปบอร์ด</b> (Copy to Clipboard)', 'ตั้งชื่อคำสั่งลัดว่า <b>imjang</b> (พิมพ์เล็กทั้งหมด)'])}
+    <p class="mute center">ใช้ได้กับ iPhone และเครื่องชั่งที่แอปส่งข้อมูลเข้าแอปสุขภาพได้ แอปสุขภาพต้องใช้หน่วยกิโลกรัม</p>`);
+  window.scrollTo(0, 0);
+  $('#run').onclick = () => { location.href = 'shortcuts://run-shortcut?name=imjang'; };
+  $('#paste').onclick = async () => {
+    let text;
+    try { text = await navigator.clipboard.readText(); } catch { return toast('อ่านคลิปบอร์ดไม่ได้ ลองแตะค้างที่ช่องน้ำหนักในหน้าแรกแล้วกดวาง'); }
+    const n = parseWeight(text);
+    if (n === null) return toast('ยังไม่มีน้ำหนักให้วาง กดปุ่มที่ 1 ก่อน และต้องชั่งวันนี้');
+    await saveWeight(n);
+    toast('บันทึกน้ำหนัก ' + n + ' กก. แล้ว');
+    go('home');
+  };
+}
+
 function renderAuth() {
   $('#nav').hidden = true;
   newView();
@@ -200,7 +238,8 @@ async function renderHome() {
     <div class="card"><div id="big" class="col"></div><div class="dots">${[0, 1].map((i) => `<button class="plain" data-pg="${i}" aria-label="หน้า ${i + 1}" style="width:44px"><i></i></button>`).join('')}</div></div>
     <form class="card" id="wf"><div class="between"><h2>น้ำหนักวันนี้ (กก.)</h2><span class="tiny">${weightNote()}</span></div>
     <div class="row"><input id="kg" type="text" inputmode="decimal" autocomplete="off" aria-label="น้ำหนักวันนี้" placeholder="${esc(S.body.weight)}" value="${weights[day] ?? ''}" style="text-align:center;font-weight:600"><button class="pri" style="flex-shrink:0">บันทึก</button></div>
-    <button type="button" class="link" data-back="progress">ดูกราฟความก้าวหน้า</button></form>
+    <button type="button" class="link" data-back="progress">ดูกราฟความก้าวหน้า</button>
+    ${isIOS() ? '<button type="button" class="link" id="scale">ดึงจากเครื่องชั่ง (แอปสุขภาพ)</button>' : ''}</form>
     ${installed() ? '' : '<button id="how">วิธีเอาแอปไว้หน้าจอโฮม</button>'}
     <div class="card"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal</span></div>
     ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div><div class="tiny">${MEALS[x.meal]}</div></div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
@@ -211,13 +250,12 @@ async function renderHome() {
   $('#add').onclick = () => { S.day = day; go('diary'); };
   if ($('#how')) $('#how').onclick = () => renderInstall(() => go('home'));
   $('#lib').onclick = () => go('library');
+  if ($('#scale')) $('#scale').onclick = renderScale;
   $('#wf').onsubmit = async (e) => {
     e.preventDefault();
     const n = Math.round(Number($('#kg').value.trim().replace(',', '.')) * 10) / 10;
     if (!(n >= 25 && n <= 300)) return toast('กรอกน้ำหนัก 25–300 กก.');
-    await q(db.from('body').update({ weight: n }).eq('user_id', S.user.id));
-    await kvSet(monthKey, { ...weights, [day]: n });
-    S.body.weight = n;
+    await saveWeight(n);
     toast('บันทึกน้ำหนักแล้ว');
     go('home');
   };
