@@ -1,0 +1,419 @@
+'use strict';
+// ค่าพื้นฐานอยู่ใน ui.js · หน้าแผนและสุขภาพอยู่ใน more.js
+const TOPPINGS = [['ไข่ดาว', 120], ['ไข่เจียว', 250], ['ไข่ต้ม', 70], ['กุนเชียง', 150], ['ไก่ทอด', 250], ['หมูกรอบ', 200], ['หมูยอ', 90], ['ไส้กรอก', 130], ['ข้าวเพิ่ม', 80]];
+const DRINK_TOPPINGS = [['ไข่มุก', 120], ['วิปครีม', 80], ['น้ำเชื่อม', 60]];
+
+/* ---------- เข้าสู่ระบบ ---------- */
+function renderAuth() {
+  $('#nav').hidden = true;
+  newView();
+  page(`
+    <div class="col center">${avatar(96, DEFAULT_LOOK)}<h1>อิ่มจัง</h1></div>
+    <div class="seg"><button id="in" class="${S.signup ? '' : 'on'}">เข้าสู่ระบบ</button><button id="up" class="${S.signup ? 'on' : ''}">สมัครใหม่</button></div>
+    <form id="f" class="card">
+      <label>ชื่อผู้ใช้ (a-z ตัวเลข _ ยาว 3–20)<input name="u" autocomplete="username" autocapitalize="none" required pattern="[a-zA-Z0-9_]{3,20}"></label>
+      <label>รหัสผ่าน (อย่างน้อย 8 ตัว)<input name="p" type="password" minlength="8" required autocomplete="${S.signup ? 'new-password' : 'current-password'}"></label>
+      ${S.signup ? `<label>พิมพ์รหัสผ่านอีกครั้ง<input name="p2" type="password" required autocomplete="new-password"></label>` : ''}
+      <button class="pri">${S.signup ? 'สมัครและเริ่มใช้' : 'เข้าสู่ระบบ'}</button>
+    </form>
+    <p class="mute center">เจ้าของแอปเห็นชื่อผู้ใช้และวันที่เข้าใช้ ไม่เห็นรหัสผ่าน<br>ลืมรหัส ให้บอกเจ้าของแอปรีเซ็ต<br>อย่าใช้รหัสเดียวกับธนาคารหรือบัญชีสำคัญ</p>`);
+  $('#in').onclick = () => { S.signup = false; renderAuth(); };
+  $('#up').onclick = () => { S.signup = true; renderAuth(); };
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const email = `${f.u.value.trim().toLowerCase()}@${CONFIG.emailDomain}`;
+    const password = f.p.value;
+    if (S.signup && password !== f.p2.value) return toast('รหัสผ่านสองช่องไม่ตรงกัน');
+    const { data, error } = S.signup ? await db.auth.signUp({ email, password }) : await db.auth.signInWithPassword({ email, password });
+    if (error) return toast(S.signup ? 'สมัครไม่ได้: ' + error.message : 'ชื่อหรือรหัสผ่านไม่ถูก');
+    if (!data.session) return toast('เจ้าของแอปต้องปิด Confirm email ใน Supabase ก่อน');
+    await start(data.user);
+  };
+}
+
+/* ---------- ข้อมูลร่างกายและเป้าหมาย ---------- */
+function target(b) {
+  const bmr = 10 * b.weight + 6.25 * b.height - 5 * b.age + (b.sex === 'm' ? 5 : -161);
+  return Math.max(1200, Math.round((bmr * b.activity + Number(b.goal)) / 10) * 10);
+}
+function bodyForm() {
+  const b = S.body || { weight: '', height: '', age: '', sex: 'f', activity: 1.375, goal: 0, waist: '' };
+  const opt = (v, cur, t) => `<option value="${v}" ${Number(v) === Number(cur) || v === cur ? 'selected' : ''}>${t}</option>`;
+  return `<form id="bf" class="card">
+    <div class="grid">
+      <label>น้ำหนัก (กก.)<input name="weight" type="number" step="0.1" min="25" max="300" required value="${esc(b.weight)}"></label>
+      <label>ส่วนสูง (ซม.)<input name="height" type="number" step="0.1" min="100" max="250" required value="${esc(b.height)}"></label>
+      <label>อายุ<input name="age" type="number" min="10" max="100" required value="${esc(b.age)}"></label>
+      <label>รอบเอว (นิ้ว)<input name="waist" type="number" step="0.1" min="12" max="98" value="${b.waist ? Math.round((b.waist / 2.54) * 10) / 10 : ''}"></label>
+    </div>
+    <label>เพศ<select name="sex">${opt('f', b.sex, 'หญิง')}${opt('m', b.sex, 'ชาย')}</select></label>
+    <label>กิจกรรมในแต่ละวัน<select name="activity">${opt(1.2, b.activity, 'นั่งเป็นส่วนใหญ่')}${opt(1.375, b.activity, 'ออกกำลัง 1–3 วัน/สัปดาห์')}${opt(1.55, b.activity, 'ออกกำลัง 3–5 วัน/สัปดาห์')}${opt(1.725, b.activity, 'ออกกำลัง 6–7 วัน/สัปดาห์')}</select></label>
+    <label>เป้าหมาย<select name="goal">${opt(-300, b.goal, 'ลดน้ำหนัก')}${opt(0, b.goal, 'รักษาน้ำหนัก')}${opt(300, b.goal, 'เพิ่มน้ำหนัก')}</select></label>
+    <button class="pri">บันทึก</button>
+    <span class="mute">เป้าแคลคำนวณด้วยสูตร Mifflin-St Jeor เป็นค่าประมาณ ไม่ใช่คำแนะนำทางการแพทย์</span>
+  </form>`;
+}
+function bindBody(after) {
+  $('#bf').onsubmit = async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target));
+    for (const k of ['weight', 'height', 'age', 'activity', 'goal']) v[k] = Number(v[k]);
+    v.waist = v.waist ? Math.round(v.waist * 254) / 100 : null; // กรอกเป็นนิ้ว เก็บเป็นซม. ให้เทียบกับส่วนสูงได้
+    S.body = await q(db.from('body').upsert({ user_id: S.user.id, ...v }).select().single());
+    toast('บันทึกแล้ว');
+    after();
+  };
+}
+
+const allFoods = () => FOODS.concat(S.own.map((x) => ({ n: x.name, k: x.kcal, c: -1, i: 'smile', g: '' })));
+const norm = (s) => s.toLowerCase().replace(/[่-์\s]/g, '').replace(/กระ/g, 'กะ');
+function suggest(text) {
+  const n = norm(text);
+  if (n.length < 2) return [];
+  const grams = (s) => new Set(Array.from({ length: s.length - 1 }, (_, i) => s.slice(i, i + 2)));
+  const a = grams(n);
+  return allFoods().map((f) => {
+    const m = norm(f.n);
+    const b = grams(m);
+    const hit = [...a].filter((g) => b.has(g)).length;
+    return { f, p: m.includes(n) ? 2 : (2 * hit) / (a.size + b.size || 1) };
+  }).filter((x) => x.p >= 0.4).sort((x, y) => y.p - x.p).slice(0, 8).map((x) => x.f);
+}
+
+const foodByName = (name) => allFoods().find((f) => name === f.n || name.startsWith(f.n + ' ')) || { i: 'smile', g: '' };
+
+/* ---------- หน้าหลัก ---------- */
+let homePage = 0;
+async function renderHome() {
+  const v = newView();
+  const day = today();
+  const [foods, water, diet] = await Promise.all([q(mine('food_logs').eq('day', day).order('id')), q(mine('water_logs').eq('day', day)), kvGet('diet', { lift: false })]);
+  if (v !== S.view) return;
+  const eaten = foods.reduce((a, x) => a + x.kcal, 0);
+  const goal = target(S.body);
+  const left = goal - eaten;
+  let glasses = water[0]?.glasses || 0;
+  const none = (k, name, note) => `<div class="col center" style="gap:2px">${pic(k, 36)}<span style="font-size:12px">${name}</span><b>—</b><span class="tiny">${note}</span></div>`;
+  // โปรตีน คาร์บ ไขมัน: เป้าคิดจากน้ำหนักและเป้าแคล ส่วนในอาหารเป็นค่าประมาณ
+  const known = foods.map((x) => macrosOf(x.name)).filter(Boolean);
+  const got = (k) => known.reduce((a, x) => a + x[k], 0);
+  // น้ำหนักอ้างอิง: ถ้า BMI เกิน 25 ใช้น้ำหนักที่ BMI 25 แทนน้ำหนักจริง
+  const refWeight = Math.min(S.body.weight, 25 * (S.body.height / 100) ** 2);
+  let lift = diet.lift;
+  let protein = Math.round(refWeight * (lift ? 1.6 : 1.2));
+  const fat = Math.round((goal * 0.3) / 9);
+  let carb = Math.max(0, Math.round((goal - protein * 4 - fat * 9) / 4));
+  const macro = (k, name, value, want, color) => `<div class="col center" style="gap:2px">${pic(k, 36)}<b style="font-size:18px;color:${color}">${num(value)} g</b><div class="bar"><i style="width:${Math.min(100, (value / want) * 100)}%;background:${color}"></i></div><span style="font-size:12px">${name}</span><span class="tiny">เป้า ${num(want)} g</span></div>`;
+  const missing = foods.length - known.length;
+  const draw = () => {
+    $('#big').innerHTML = homePage === 0
+      ? `<div class="between"><button class="plain col center" id="body" style="gap:0">${avatar(128)}<span style="font-size:12px;text-decoration:underline;color:var(--acc)">${esc(S.body.weight)} กก.${S.body.waist ? ' · เอว ' + toIn(S.body.waist) + ' นิ้ว' : ''}</span></button>${ring(172, eaten / goal, 'var(--acc)', num(Math.abs(left)), (left >= 0 ? 'กินได้อีก / ' : 'เกินเป้า / ') + num(goal))}</div>
+         <div class="grid" style="--n:3;border-top:2px dashed var(--line);padding-top:8px">${macro('egg', 'โปรตีน', got('p'), protein, 'var(--p)')}${macro('rice', 'คาร์บ', got('c'), carb, '#A67C00')}${macro('avocado', 'ไขมัน', got('f'), fat, '#7B4BB7')}</div>
+         <div class="center"><button id="lift" aria-pressed="${lift}" style="font-size:13px">${lift ? '✓ ' : ''}ฉันเล่นเวท</button></div>
+         <div class="tiny center">ค่าประมาณ ไม่ได้วัดจริง${missing ? ' · ไม่รวม ' + missing + ' รายการที่ไม่มีข้อมูล' : ''}</div>`
+      : `<div class="col center">${ring(150, glasses / 8, 'var(--p)', num(glasses * 250), '/ 2,000 มล.')}<div class="row"><button id="wm" aria-label="ลดน้ำ 1 แก้ว">−</button>${pic('water', 40)}<button id="wp" class="pri" aria-label="เพิ่มน้ำ 1 แก้ว">+ แก้ว</button></div></div>
+         <div class="grid" style="--n:4">${none('sugar', 'น้ำตาล', 'ไม่เกิน 24 g')}${none('salt', 'โซเดียม', 'ไม่เกิน 2,000')}${none('egg', 'คอเลสฯ', 'ติดตามไว้')}${none('veg', 'ใยอาหาร', 'อย่างน้อย 25 g')}</div>`;
+    $$('[data-pg]').forEach((d) => d.classList.toggle('on', Number(d.dataset.pg) === homePage));
+    if ($('#body')) $('#body').onclick = () => go('body');
+    if ($('#lift')) $('#lift').onclick = async () => {
+      lift = !lift;
+      protein = Math.round(refWeight * (lift ? 1.6 : 1.2));
+      carb = Math.max(0, Math.round((goal - protein * 4 - fat * 9) / 4));
+      draw();
+      await kvSet('diet', { lift });
+    };
+    const setWater = async (n) => { glasses = Math.max(0, Math.min(30, n)); draw(); await q(db.from('water_logs').upsert({ user_id: S.user.id, day, glasses })); };
+    if ($('#wp')) { $('#wp').onclick = () => setWater(glasses + 1); $('#wm').onclick = () => setWater(glasses - 1); }
+  };
+  page(`${header('วันนี้', thDate(day) + ' · ' + esc(S.me.username))}
+    <div class="card"><div id="big" class="col"></div><div class="dots">${[0, 1].map((i) => `<button class="plain" data-pg="${i}" aria-label="หน้า ${i + 1}" style="width:44px"><i></i></button>`).join('')}</div></div>
+    <div class="card"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal</span></div>
+    ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div><div class="tiny">${MEALS[x.meal]}</div></div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
+    <div class="grid"><button class="pri" id="add">${ui('log')} บันทึก</button><button id="lib">${ui('book')} คลังอาหาร</button></div>`);
+  draw();
+  on('[data-pg]', (el) => { homePage = Number(el.dataset.pg); draw(); });
+  $('#add').onclick = () => { S.day = day; go('diary'); };
+  $('#lib').onclick = () => go('library');
+}
+
+/* ---------- ไดอารี่ ---------- */
+async function renderDiary() {
+  const v = newView();
+  const day = S.day, start = monday(day);
+  const rows = await q(mine('food_logs').gte('day', start).lte('day', addDays(start, 6)).order('id'));
+  if (v !== S.view) return;
+  const goal = target(S.body);
+  const sum = (list) => list.reduce((a, x) => a + x.kcal, 0);
+  const list = rows.filter((x) => x.day === day);
+  page(`${header('ไดอารี่', thDate(day, { weekday: 'long', day: 'numeric', month: 'long' }))}
+    <div class="between"><button id="prev" aria-label="สัปดาห์ก่อน">‹</button><span class="mute">${thDate(start)} – ${thDate(addDays(start, 6))}</span><button id="next" aria-label="สัปดาห์ถัดไป">›</button></div>
+    <div class="cal">${WD.map((w, i) => {
+      const d = addDays(start, i);
+      const part = Math.min(1, sum(rows.filter((x) => x.day === d)) / goal);
+      return `<button class="plain col center" data-day="${d}" style="gap:2px;border-radius:18px;${d === day ? 'background:var(--soft)' : ''}" aria-label="${thDate(d)}"><svg width="38" height="38" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" fill="var(--card)" style="stroke:var(--line)" stroke-width="5"/><circle cx="20" cy="20" r="16" fill="none" style="stroke:var(--acc)" stroke-width="5" stroke-dasharray="${part * 101} 101" transform="rotate(-90 20 20)"/><text x="20" y="25" text-anchor="middle" font-size="13" style="fill:var(--ink)">${w}</text></svg><b>${at(d).getDate()}</b></button>`;
+    }).join('')}</div>
+    <div class="between"><h2>มื้ออาหาร</h2><span class="acc">${num(sum(list))} / ${num(goal)}</span></div>
+    <div class="card">${MEALS.map((m, i) => {
+      const items = list.filter((x) => x.meal === i);
+      return `<div class="col meal"><div class="row">${pic(MEALPIC[i], 40)}<h2 class="grow">อาหาร${m}</h2><b>${num(sum(items))}</b></div>
+      ${items.map((x) => `<div class="row" style="padding-left:48px;font-size:14px"><span class="grow">${esc(x.name)}</span><span class="mute">${num(x.kcal)}</span><button class="link" data-del="${x.id}" aria-label="ลบ ${esc(x.name)}">✕</button></div>`).join('')}
+      <button class="link" data-meal="${i}">+ บันทึกอาหาร</button></div>`;
+    }).join('')}</div>`);
+  on('[data-day]', (el) => { S.day = el.dataset.day; renderDiary(); });
+  $('#prev').onclick = () => { S.day = addDays(day, -7); renderDiary(); };
+  $('#next').onclick = () => { S.day = addDays(day, 7); renderDiary(); };
+  on('[data-del]', async (el) => { await q(db.from('food_logs').delete().eq('id', el.dataset.del)); renderDiary(); });
+  on('[data-meal]', (el) => renderAdd(Number(el.dataset.meal)));
+}
+
+function renderAdd(meal) {
+  page(`<button class="link" id="back">‹ ไดอารี่</button><h1>อาหาร${MEALS[meal]}</h1>
+    <input id="s" type="search" placeholder="พิมพ์ชื่อเมนู เช่น กระเพรา" aria-label="พิมพ์ชื่อเมนู">
+    <div id="res"></div>`);
+  newView();
+  $('#back').onclick = renderDiary;
+  const show = () => {
+    const text = $('#s').value.trim();
+    const list = text ? suggest(text) : allFoods().filter((f) => ['โจ๊กหมูใส่ไข่', 'กะเพราหมูสับ', 'ไข่ต้ม', 'กล้วยหอม'].includes(f.n));
+    $('#res').className = 'card';
+    $('#res').innerHTML = `<span class="mute">${text ? (list.length ? 'ใกล้เคียง' : 'ไม่พบในคลัง') : 'กินบ่อย'}</span>
+      ${list.map((f, i) => `<button class="row left" data-i="${i}">${icon(f, 36)}<span class="grow" style="text-align:left">${esc(f.n)}</span><span class="mute">${num(f.k)}</span></button>`).join('')}
+      ${text ? '<button id="new">+ เพิ่มเป็นเมนูใหม่</button>' : ''}`;
+    $$('[data-i]').forEach((b) => { b.onclick = () => renderChosen(meal, list[b.dataset.i]); });
+    if ($('#new')) $('#new').onclick = () => renderNewFood(text, (f) => renderChosen(meal, f), () => renderAdd(meal));
+  };
+  $('#s').oninput = show;
+  show();
+}
+function renderChosen(meal, food) {
+  const drink = CATS[food.c] === 'เครื่องดื่ม';
+  const tops = CATS[food.c] === 'ของว่าง' ? [] : drink ? DRINK_TOPPINGS : TOPPINGS;
+  const count = tops.map(() => 0);
+  let qty = 1;
+  const total = () => Math.round((food.k + tops.reduce((a, t, i) => a + t[1] * count[i], 0)) * qty);
+  page(`<button class="link" id="back">‹ เลือกใหม่</button>
+    <div class="card center"><div>${icon(food, 72)}</div><h2>${esc(food.n)}</h2><span class="big" id="k"></span></div>
+    ${tops.length ? `<span class="mute">ท็อปปิ้ง (แตะซ้ำได้ 2)</span><div class="grid" style="--n:3">${tops.map((t, i) => `<button class="tile" data-t="${i}"></button>`).join('')}</div>` : ''}
+    <div class="row"><span class="grow">จำนวน</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
+    <button class="pri" id="save">บันทึก</button>`);
+  newView();
+  const draw = () => {
+    $('#k').textContent = num(total()) + ' kcal';
+    $('#q').textContent = qty;
+    $$('[data-t]').forEach((b) => {
+      const i = Number(b.dataset.t);
+      b.classList.toggle('on', count[i] > 0);
+      b.textContent = `${tops[i][0]} ${count[i] ? '×' + count[i] : '+' + tops[i][1]}`;
+    });
+  };
+  draw();
+  $('#back').onclick = () => renderAdd(meal);
+  $('#m').onclick = () => { qty = Math.max(0.5, qty - 0.5); draw(); };
+  $('#p').onclick = () => { qty = Math.min(5, qty + 0.5); draw(); };
+  $$('[data-t]').forEach((b) => { b.onclick = () => { const i = b.dataset.t; count[i] = (count[i] + 1) % 3; draw(); }; });
+  $('#save').onclick = async () => {
+    $('#save').disabled = true;
+    const extra = tops.map((t, i) => (count[i] ? `${t[0]}${count[i] > 1 ? '×' + count[i] : ''}` : '')).filter(Boolean);
+    const name = (food.n + (extra.length ? ' + ' + extra.join(', ') : '') + (qty !== 1 ? ` (×${qty})` : '')).slice(0, 120);
+    await q(db.from('food_logs').insert({ day: S.day, meal, name, kcal: total() }));
+    renderDiary();
+  };
+}
+function renderNewFood(name, done, back) {
+  page(`<button class="link" id="back">‹ กลับ</button><h1>เมนูใหม่</h1>
+    <form id="nf" class="card"><label>ชื่อเมนู<input name="name" required maxlength="80" value="${esc(name)}"></label>
+    <label>แคลอรี่ต่อ 1 ที่<input name="kcal" type="number" min="0" max="5000" required></label><button class="pri">เพิ่ม</button></form>`);
+  newView();
+  $('#back').onclick = back;
+  $('#nf').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const row = await q(db.from('foods').insert({ name: f.name.value.trim(), kcal: Number(f.kcal.value) }).select().single());
+    S.own.push(row);
+    done({ n: row.name, k: row.kcal, c: -1, i: 'smile', g: '' });
+  };
+}
+
+/* ---------- คลังอาหาร ---------- */
+function mealNow() { const h = new Date().getHours(); return h < 11 ? 0 : h < 15 ? 1 : h < 21 ? 2 : 3; }
+function renderLibrary() {
+  newView();
+  page(`${header('คลังอาหาร', `${FOODS.length} เมนู · แคลเป็นค่าประมาณตัวอย่าง`)}
+    <input id="s" type="search" placeholder="ค้นหาเมนู เช่น กะเพรา" aria-label="ค้นหาเมนู">
+    <div class="row" style="flex-wrap:wrap;gap:4px">${['ทั้งหมด', ...CATS, 'ของฉัน'].map((c, i) => `<button data-c="${i - 1}">${c}</button>`).join('')}</div>
+    <span class="mute">แตะเมนูเพื่อบันทึกลงวันนี้</span>
+    <div class="grid" style="--n:3" id="grid"></div><button id="new">+ เพิ่มเมนู</button>`);
+  const show = () => {
+    const text = $('#s').value.trim();
+    const mineCat = S.cat === CATS.length;
+    const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text));
+    $$('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === S.cat));
+    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${icon(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
+    on('[data-f]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f]); });
+  };
+  $('#s').oninput = show;
+  on('[data-c]', (el) => { S.cat = Number(el.dataset.c); show(); });
+  $('#new').onclick = () => renderNewFood('', () => renderLibrary(), renderLibrary);
+  show();
+}
+
+/* ---------- แต่งตัวละคร ---------- */
+async function unlocked() {
+  const [foods, moves] = await Promise.all([q(mine('food_logs', 'day')), q(mine('exercise_logs', 'id'))]);
+  return { 'บันทึกครบ 7 วัน': new Set(foods.map((x) => x.day)).size >= 7, 'ออกกำลังกาย 10 ครั้ง': moves.length >= 10, 'ถึงน้ำหนักเป้าหมาย': !!S.extra.goalW && S.body && S.body.weight <= S.extra.goalW };
+}
+async function renderCreator(done) {
+  const v = newView();
+  const open = await unlocked();
+  if (v !== S.view) return;
+  const look = { ...DEFAULT_LOOK, ...(S.look || {}) };
+  const tabs = [['look', 'หน้าตา'], ['outfit', 'ชุด'], ...Object.entries(ITEMS).map(([k, x]) => [k, x[0]])];
+  let tab = 'look';
+  page(`${header('สร้างตัวละคร', 'แตะเพื่อลองใส่', null, false)}<div class="card center" id="av"></div>
+    <div class="grid" style="--n:7;gap:3px" id="tabs"></div><div id="opts" class="col" style="min-height:210px"></div><button class="pri" id="ok">เสร็จแล้ว</button>`);
+  const swatch = (key, label, colors) => `<div class="row" style="gap:6px"><span style="width:44px;font-size:13px">${label}</span>${colors.map((c, i) => `<button data-k="${key}" data-v="${i}" aria-label="${label} ${i + 1}" style="width:44px;padding:0;background:${c};border:3px solid ${look[key] === i ? 'var(--acc)' : 'var(--line)'}"></button>`).join('')}</div>`;
+  const chips = (key, label, names) => `<div class="row" style="gap:4px"><span style="width:44px;font-size:13px">${label}</span>${names.map((n, i) => `<button class="grow ${look[key] === i ? 'on' : ''}" data-k="${key}" data-v="${i}" style="padding:0;font-size:13px">${n}</button>`).join('')}</div>`;
+  const draw = () => {
+    $('#av').innerHTML = avatar(140, look);
+    $('#tabs').innerHTML = tabs.map(([k, n]) => `<button data-tab2="${k}" class="${k === tab ? 'on' : ''}" style="padding:0;font-size:12px;border-radius:16px">${n}</button>`).join('');
+    if (tab === 'look') $('#opts').innerHTML = swatch('skin', 'ผิว', SKIN) + chips('style', 'ทรงผม', STYLES) + swatch('hairc', 'สีผม', HAIRC);
+    else if (tab === 'outfit') $('#opts').innerHTML = chips('bottom', 'ล่าง', BOTTOMS) + swatch('shirt', 'เสื้อ', SHIRT) + swatch('bcol', 'สีล่าง', BOTTOM);
+    else {
+      const [, box, items] = ITEMS[tab];
+      $('#opts').innerHTML = `<div class="grid" style="--n:3"><button class="tile ${look[tab] === 0 ? 'on' : ''}" data-k="${tab}" data-v="0" style="min-height:96px;justify-content:center">ไม่ใส่</button>${items.map(([n, art, lock], i) => {
+        const locked = lock && !open[lock];
+        return `<button class="tile ${look[tab] === i + 1 ? 'on' : ''}" ${locked ? 'disabled' : `data-k="${tab}" data-v="${i + 1}"`} style="min-height:96px;justify-content:center;${locked ? 'opacity:.6;border-style:dashed' : ''}"><svg width="56" height="52" viewBox="${box}">${art}</svg><span>${locked ? 'ล็อก · ' : ''}${n}</span>${locked ? `<span class="tiny">${lock}</span>` : ''}</button>`;
+      }).join('')}</div>`;
+    }
+    on('[data-tab2]', (el) => { tab = el.dataset.tab2; draw(); });
+    on('[data-k]', (el) => { look[el.dataset.k] = Number(el.dataset.v); draw(); });
+  };
+  draw();
+  $('#ok').onclick = async () => { S.look = look; await kvSet('look', look); done(); };
+}
+
+/* ---------- เริ่มต้นใช้งาน ---------- */
+function renderOnboarding() {
+  newView();
+  const d = { w: '', h: '', a: '', g: '', sex: 'f', chest: '', waist: '', hip: '', days: 3, min: 30, cardio: 0, level: 0 };
+  const inp = (label, key, min, max, req) => `<label>${label}<input name="${key}" type="number" step="0.1" min="${min}" max="${max}" ${req ? 'required' : ''} value="${d[key]}"></label>`;
+  const pick = (title, key, names, values) => `<div class="col"><h2>${title}</h2><div class="row" style="flex-wrap:wrap;gap:4px">${names.map((n, i) => `<button type="button" class="grow ${d[key] === values[i] ? 'on' : ''}" data-q="${key}" data-v="${values[i]}">${n}</button>`).join('')}</div></div>`;
+  const step1 = () => {
+    page(`${header('มารู้จักกันก่อน', 'ขั้นที่ 1 จาก 3 · ข้อมูลสุขภาพ', null, false)}<form id="f1" class="col" style="gap:12px">
+      <div class="grid">${inp('น้ำหนัก (กก.)', 'w', 25, 300, true)}${inp('ส่วนสูง (ซม.)', 'h', 100, 250, true)}${inp('อายุ (ปี)', 'a', 10, 100, true)}${inp('น้ำหนักเป้าหมาย', 'g', 25, 300)}</div>
+      <label>เพศกำเนิด (ใช้คำนวณพลังงาน)<select name="sex"><option value="f">หญิง</option><option value="m">ชาย</option></select></label>
+      <h2>สัดส่วน (นิ้ว) <span class="tiny">ไม่รู้ก็ข้ามได้</span></h2><div class="grid" style="--n:3">${inp('รอบอก', 'chest', 12, 98)}${inp('รอบเอว', 'waist', 12, 98)}${inp('สะโพก', 'hip', 12, 98)}</div>
+      <button class="pri">ถัดไป</button></form>`);
+    $('#f1').elements.sex.value = d.sex;
+    $('#f1').onsubmit = (e) => { e.preventDefault(); Object.assign(d, Object.fromEntries(new FormData(e.target))); step2(); };
+  };
+  const step2 = () => {
+    page(`${header('ออกกำลังกายยังไงดี', 'ขั้นที่ 2 จาก 3', null, false)}
+      ${pick('สัปดาห์ละกี่วัน', 'days', ['1', '2', '3', '4', '5', '6'], [1, 2, 3, 4, 5, 6])}${pick('ครั้งละกี่นาที', 'min', ['20', '30', '45', '60'], [20, 30, 45, 60])}${pick('คาร์ดิโอที่ชอบ', 'cardio', ['เดิน', 'วิ่ง', 'ปั่นจักรยาน', 'ว่ายน้ำ', 'เต้น'], [0, 1, 2, 3, 4])}
+      <div class="grid"><button id="b">ย้อนกลับ</button><button class="pri" id="n">สร้างตัวละคร</button></div>`);
+    on('[data-q]', (el) => { d[el.dataset.q] = Number(el.dataset.v); step2(); });
+    $('#b').onclick = step1;
+    $('#n').onclick = save;
+  };
+  const save = async () => {
+    const w = Number(d.w), g = Number(d.g) || w;
+    const row = { user_id: S.user.id, weight: w, height: Number(d.h), age: Math.round(Number(d.a)), sex: d.sex, activity: d.days >= 5 ? 1.725 : d.days >= 3 ? 1.55 : 1.375, goal: g < w ? -300 : g > w ? 300 : 0, waist: toCm(Number(d.waist)) };
+    S.body = await q(db.from('body').upsert(row).select().single());
+    S.extra = { goalW: g, chest: toCm(Number(d.chest)), hip: toCm(Number(d.hip)) };
+    await kvSet('extra', S.extra);
+    await kvSet('workout', { days: d.days, min: d.min, cardio: d.cardio });
+    renderCreator(() => go('workout'));
+  };
+  step1();
+}
+
+/* ---------- ฉัน ---------- */
+function renderMe() {
+  newView();
+  page(`${header(esc(S.me.username), 'ร่างกายและเป้าหมาย', 'home', false)}
+    <div class="card center">${avatar(90)}<button id="dress">แต่งตัวละคร</button></div>
+    ${bodyForm()}
+    <div class="card">
+      <label class="check"><input type="checkbox" id="dark" ${prefs.dark ? 'checked' : ''}>โหมดมืด</label>
+      <label class="check"><input type="checkbox" id="xmas" ${prefs.xmas ? 'checked' : ''}>ธีมคริสต์มาส</label>
+    </div>
+    ${S.me.is_owner ? '<button class="pri" id="friends">ใครใช้แอปบ้าง</button>' : ''}
+    <button id="refs">ที่มาของตัวเลข</button>
+    <button id="out">ออกจากระบบ</button>
+    <button class="link" id="del">ลบบัญชีและข้อมูลทั้งหมด</button>`);
+  bindBody(renderMe);
+  $('#dress').onclick = () => renderCreator(renderMe);
+  $('#dark').onchange = (e) => { prefs.dark = e.target.checked; applyTheme(); };
+  $('#xmas').onchange = (e) => { prefs.xmas = e.target.checked; applyTheme(); };
+  if ($('#friends')) $('#friends').onclick = renderFriends;
+  $('#refs').onclick = () => go('refs');
+  $('#out').onclick = async () => { await db.auth.signOut(); location.reload(); };
+  $('#del').onclick = async () => {
+    if (!confirm('ลบบัญชีและข้อมูลทั้งหมดถาวร กู้คืนไม่ได้ ยืนยันไหม')) return;
+    await q(db.rpc('delete_me'));
+    await db.auth.signOut();
+    location.reload();
+  };
+}
+
+async function renderFriends() {
+  const list = (await q(db.from('profiles').select('username, created_at, last_seen, id').order('last_seen', { ascending: false }))).filter((p) => p.id !== S.user.id);
+  const date = (v) => new Date(v).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
+  newView();
+  page(`<button class="link" id="back">‹ ฉัน</button><h1>ใครใช้แอปบ้าง</h1><span class="mute">${list.length} คน · วันนี้เข้า ${list.filter((p) => p.last_seen === today()).length} คน</span>
+    ${list.map((p) => `<div class="card"><b>${esc(p.username)}</b><span class="mute">สมัคร ${date(p.created_at)} · เข้าล่าสุด ${date(p.last_seen)}</span></div>`).join('')}`);
+  $('#back').onclick = renderMe;
+}
+
+/* ---------- โครงหลัก ---------- */
+const SCREENS = {
+  home: renderHome, diary: renderDiary, library: renderLibrary, me: renderMe,
+  plan: () => renderPlan(), health: () => renderHealth(), workout: () => renderWorkout(), exercise: () => renderExercise(),
+  fasting: () => renderFasting(), period: () => renderPeriod(), bowel: () => renderBowel(), body: () => renderBody(), refs: () => renderRefs(),
+};
+const NAV = [['diary', 'log', 'บันทึก'], ['library', 'book', 'คลังอาหาร'], ['home', 'home', 'หน้าหลัก'], ['plan', 'cal', 'วางแผน'], ['health', 'heart', 'สุขภาพ']];
+const UNDER_HEALTH = ['workout', 'exercise', 'fasting', 'period', 'bowel', 'body'];
+function drawNav() {
+  const cur = UNDER_HEALTH.includes(S.tab) ? 'health' : S.tab;
+  $('#nav').hidden = false;
+  $('#nav').innerHTML = NAV.map(([k, i, t]) => (k === 'home'
+    ? `<button data-tab="${k}" class="home"><span class="orb">${ui(i, 34)}</span>${t}</button>`
+    : `<button data-tab="${k}" class="${k === cur ? 'on' : ''}">${ui(i)}<span>${t}</span></button>`)).join('');
+  on('[data-tab]', (el) => { S.day = today(); go(el.dataset.tab); });
+}
+function go(tab) {
+  S.tab = tab;
+  drawNav();
+  window.scrollTo(0, 0);
+  SCREENS[tab]();
+}
+// ปุ่มย้อนกลับและปุ่มโปรไฟล์บนหัวทุกหน้า
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-back]'); if (b) go(b.dataset.back); });
+async function start(user) {
+  S.user = user;
+  S.me = await q(db.from('profiles').select('*').eq('id', user.id).single());
+  await q(db.from('profiles').update({ last_seen: today() }).eq('id', user.id));
+  const [body, own, extra, look] = await Promise.all([q(mine('body')), q(mine('foods').order('id')), kvGet('extra', {}), kvGet('look', null)]);
+  S.body = body[0] || null;
+  S.own = own;
+  S.extra = extra;
+  S.look = look;
+  $('#nav').hidden = true;
+  if (!S.body) return renderOnboarding();
+  if (!S.look) return renderCreator(() => go('home'));
+  go('home');
+}
+async function boot() {
+  applyTheme();
+  if (!CONFIG.url || !CONFIG.key) {
+    $('#app').innerHTML = '<div class="card center"><h2>ยังไม่ได้ตั้งค่า</h2><span class="mute">ใส่ Project URL และ Publishable key ในไฟล์ config.js</span></div>';
+    return;
+  }
+  if (!window.supabase) { $('#app').innerHTML = '<p class="center">โหลดระบบไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วเปิดใหม่</p>'; return; }
+  db = window.supabase.createClient(CONFIG.url, CONFIG.key);
+  const { data } = await db.auth.getSession();
+  if (data.session) await start(data.session.user).catch(async () => { await db.auth.signOut(); renderAuth(); });
+  else renderAuth();
+}
+boot();

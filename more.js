@@ -1,0 +1,336 @@
+'use strict';
+// แผนอาหาร และหน้ากลุ่มสุขภาพ
+
+/* ---------- วางแผนอาหาร ---------- */
+const P = { view: 'week', month: null, budget: '', avoid: '', paste: '' };
+const EMPTY_DAY = () => ['', '', '', ''];
+async function renderPlan(mode = 'browse', slot = 0) {
+  const v = newView();
+  const day = S.day;
+  const month = day.slice(0, 7);
+  const weekDays = WD.map((_, i) => addDays(monday(day), i));
+  const months = [...new Set([month, ...weekDays.map((d) => d.slice(0, 7)), addDays(day, 1).slice(0, 7)])];
+  const data = {};
+  for (const m of months) data[m] = await kvGet('plan:' + m, {});
+  if (v !== S.view) return;
+  const get = (d) => data[d.slice(0, 7)]?.[d] || EMPTY_DAY();
+  const save = async (d, slots) => { const m = d.slice(0, 7); data[m][d] = slots; await kvSet('plan:' + m, data[m]); };
+  const kcal = (name) => allFoods().find((f) => f.n === name)?.k || 0;
+  const goal = target(S.body);
+
+  if (mode === 'pick') {
+    page(`${header('เลือกเมนู', thDate(day) + ' · มื้อ' + MEALS[slot], null, false)}<button class="link" id="close">‹ แผนอาหาร</button>
+      <input id="s" type="search" placeholder="ค้นหาเมนู" aria-label="ค้นหาเมนู"><div id="res" class="col"></div>`);
+    $('#close').onclick = () => renderPlan();
+    const show = () => {
+      const text = $('#s').value.trim();
+      const list = allFoods().filter((f) => f.n.includes(text)).slice(0, 40);
+      $('#res').innerHTML = list.map((f, i) => `<button class="card row left" data-i="${i}" style="flex-direction:row">${icon(f, 40)}<span class="grow">${esc(f.n)}</span><span class="acc">${num(f.k)}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
+      on('[data-i]', async (el) => { const a = get(day).slice(); a[slot] = list[el.dataset.i].n; await save(day, a); renderPlan(); });
+    };
+    $('#s').oninput = show;
+    return show();
+  }
+  if (mode === 'ai') return renderAi(day, goal, get, save);
+
+  const slots = get(day);
+  const total = slots.reduce((a, n) => a + kcal(n), 0);
+  const first = day.slice(0, 8) + '01';
+  const inMonth = new Date(at(day).getFullYear(), at(day).getMonth() + 1, 0).getDate();
+  const days = P.view === 'week' ? weekDays : Array.from({ length: inMonth }, (_, i) => addDays(first, i));
+  const lead = P.view === 'week' ? 0 : (at(first).getDay() + 6) % 7;
+  const planned = weekDays.filter((d) => get(d).some(Boolean)).length;
+  page(`${header('แผนอาหาร', thDate(day, { month: 'long', year: 'numeric' }) + ' · เป้า ' + num(goal) + ' kcal ต่อวัน')}
+    <div class="seg"><button data-view="week" class="${P.view === 'week' ? 'on' : ''}">สัปดาห์นี้</button><button data-view="month" class="${P.view === 'month' ? 'on' : ''}">ทั้งเดือน</button></div>
+    <div class="between"><button id="prev" aria-label="ก่อนหน้า">‹</button><span class="mute">${P.view === 'week' ? thDate(weekDays[0]) + ' – ' + thDate(weekDays[6]) : thDate(day, { month: 'long' })}</span><button id="next" aria-label="ถัดไป">›</button></div>
+    <div class="cal">${WD.map((w) => `<span class="mute">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${days.map((d) => { const n = get(d).filter(Boolean).length; return `<button data-d="${d}" class="${d === day ? 'sel' : d === today() ? 'today' : ''}" style="${n && d !== day ? 'background:var(--soft)' : ''}">${at(d).getDate()}<span style="font-size:10px">${'•'.repeat(n) || '&nbsp;'}</span></button>`; }).join('')}</div>
+    <div class="between"><h2>${thDate(day, { weekday: 'long', day: 'numeric', month: 'short' })}</h2><span class="acc">${num(total)} kcal</span></div>
+    ${slots.map((name, i) => `<div class="card row" style="flex-direction:row;padding:4px 10px"><button class="plain grow left" data-slot="${i}" style="min-height:54px">${name ? icon(foodByName(name), 46) : pic(MEALPIC[i], 46)}<span class="col grow" style="gap:0"><b style="font-size:14px">${name ? esc(name) : 'ใส่เมนู'}</b><span class="tiny">${MEALS[i]}${name ? ' · ' + num(kcal(name)) + ' kcal' : ''}</span></span></button>${name ? `<button class="link" data-rm="${i}" aria-label="เอาออก">✕</button>` : ''}</div>`).join('')}
+    <div class="mute center">สัปดาห์นี้วางแผนแล้ว ${planned} / 7 วัน · รวม ${num(weekDays.reduce((a, d) => a + get(d).reduce((b, n) => b + kcal(n), 0), 0))} kcal</div>
+    <button id="copy">คัดลอกไปวันถัดไป</button><button id="ai" class="pri">ให้ AI คิดเมนู</button>`);
+  const move = (dir) => {
+    if (P.view === 'week') S.day = addDays(day, dir * 7);
+    else { const d = at(first); d.setMonth(d.getMonth() + dir); S.day = iso(d); }
+    renderPlan();
+  };
+  on('[data-view]', (el) => { P.view = el.dataset.view; renderPlan(); });
+  $('#prev').onclick = () => move(-1);
+  $('#next').onclick = () => move(1);
+  on('[data-d]', (el) => { S.day = el.dataset.d; renderPlan(); });
+  on('[data-slot]', (el) => renderPlan('pick', Number(el.dataset.slot)));
+  on('[data-rm]', async (el) => { const a = slots.slice(); a[el.dataset.rm] = ''; await save(day, a); renderPlan(); });
+  $('#copy').onclick = async () => { await save(addDays(day, 1), slots.slice()); toast('คัดลอกไป ' + thDate(addDays(day, 1)) + ' แล้ว'); renderPlan(); };
+  $('#ai').onclick = () => renderPlan('ai');
+}
+// คำสั่งให้ผู้ใช้เอาไปถาม AI ของตัวเอง ไม่ส่งข้อมูลสุขภาพผ่านลิงก์
+function renderAi(day, goal, get, save) {
+  const prompt = () => {
+    const banned = P.avoid.split(/[\s,]+/).filter(Boolean);
+    return `ช่วยจัดเมนูอาหารไทย 1 วัน รวมประมาณ ${goal} kcal${P.budget.trim() ? ' งบ ' + P.budget.trim() : ''}${P.avoid.trim() ? ' ห้ามใส่ ' + P.avoid.trim() : ''} เลือกจากรายการนี้เท่านั้น: ${allFoods().map((f) => f.n).filter((n) => !banned.some((w) => n.includes(w))).join(', ')}\nตอบ 4 บรรทัดเท่านั้น รูปแบบ\nเช้า: ชื่อเมนู\nกลางวัน: ชื่อเมนู\nเย็น: ชื่อเมนู\nว่าง: ชื่อเมนู`;
+  };
+  const step = (n, t) => `<div class="row"><span class="num">${n}</span><h2>${t}</h2></div>`;
+  page(`${header('ให้ AI คิดเมนู', 'สำหรับ ' + thDate(day), null, false)}<button class="link" id="close">‹ แผนอาหาร</button>
+    ${step(1, 'บอกเงื่อนไข')}<input id="budget" placeholder="งบต่อวัน เช่น 200 บาท" aria-label="งบต่อวัน" value="${esc(P.budget)}"><input id="avoid" placeholder="ไม่กิน / แพ้ เช่น กุ้ง" aria-label="ไม่กินหรือแพ้" value="${esc(P.avoid)}">
+    ${step(2, 'คัดลอกคำสั่ง')}<textarea id="prompt" readonly rows="5" aria-label="คำสั่งสำหรับ AI"></textarea><button class="pri" id="docopy">คัดลอก</button>
+    ${step(3, 'เปิด AI แล้ววางคำสั่ง')}<div class="grid" style="--n:3">${[['ChatGPT', 'https://chatgpt.com/'], ['Gemini', 'https://gemini.google.com/'], ['Claude', 'https://claude.ai/new']].map(([t, u]) => `<a class="card center" href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`).join('')}</div>
+    ${step(4, 'วางคำตอบกลับมา')}<textarea id="paste" rows="4" placeholder="เช้า: ...&#10;กลางวัน: ..." aria-label="วางคำตอบจาก AI">${esc(P.paste)}</textarea><div id="picks" class="col"></div>
+    <span class="tiny">แอปตัดเฉพาะเมนูที่ชื่อมีคำที่คุณแพ้ ส่วนผสมข้างในอาจยังมี ตรวจเองก่อนกินทุกครั้ง</span>`);
+  const draw = () => {
+    $('#prompt').value = prompt();
+    const picks = [];
+    P.paste.split('\n').forEach((line) => {
+      const i = MEALS.findIndex((m) => line.includes(m + ':') || line.includes(m + ' :'));
+      const hit = allFoods().filter((f) => line.includes(f.n)).sort((a, b) => b.n.length - a.n.length)[0];
+      if (i >= 0 && hit && !picks.some((p) => p.i === i)) picks.push({ i, name: hit.n, k: hit.k });
+    });
+    $('#picks').innerHTML = P.paste.trim() ? `<div class="card"><b>จับคู่ได้ ${picks.length} มื้อ</b>${picks.map((p) => `<div class="between"><span>${MEALS[p.i]} · ${esc(p.name)}</span><span class="acc">${num(p.k)}</span></div>`).join('')}</div>${picks.length ? '<button class="pri" id="apply">ใส่ลงแผน</button>' : ''}` : '';
+    if ($('#apply')) $('#apply').onclick = async () => { const a = get(day).slice(); picks.forEach((p) => { a[p.i] = p.name; }); await save(day, a); P.paste = ''; renderPlan(); };
+  };
+  ['budget', 'avoid', 'paste'].forEach((k) => { $('#' + k).oninput = (e) => { P[k] = e.target.value; draw(); }; });
+  $('#close').onclick = () => renderPlan();
+  $('#docopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(prompt()); toast('คัดลอกแล้ว'); } catch { $('#prompt').select(); toast('กดคัดลอกจากกล่องข้อความเอง'); }
+  };
+  draw();
+}
+
+/* ---------- สุขภาพ ---------- */
+function trackbar(cur) {
+  return `<div class="track">${[['workout', 'dumbbell', 'ออกกำลัง'], ['fasting', 'moon', 'IF'], ['period', 'drop', 'ประจำเดือน'], ['bowel', 'poo', 'ขับถ่าย'], ['body', 'tape', 'สัดส่วน']].map(([k, i, t]) => `<button data-back="${k}" class="${k === cur ? 'on' : ''}">${pic(i, 44)}<span>${t}</span></button>`).join('')}</div>`;
+}
+async function renderHealth() {
+  const v = newView();
+  const day = today(), month = day.slice(0, 7);
+  const [water, moves, now, before] = await Promise.all([q(mine('water_logs').eq('day', day)), q(mine('exercise_logs').eq('day', day)), kvGet('health:' + month, {}), kvGet('health:' + addDays(day, -7).slice(0, 7), {})]);
+  if (v !== S.view) return;
+  const rec = now[day] || {};
+  let cups = water[0]?.glasses || 0;
+  const minutes = moves.reduce((a, x) => a + x.minutes, 0);
+  const week = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));
+  const steps = week.map((d) => (now[d] || before[d] || {}).steps || 0);
+  const max = Math.max(1, ...steps);
+  const stat = (key, k, label, value) => `<button class="tile" data-stat="${key}">${pic(k, 58)}<b>${value}</b><span class="mute">${label}</span></button>`;
+  page(`${header('สุขภาพ', thDate(day, { weekday: 'long', day: 'numeric', month: 'short' }))}${trackbar(null)}
+    <div class="card center"><h2 id="wt"></h2><div class="grid" style="--n:8;gap:2px;width:100%" id="cups"></div><div class="row"><button id="wm" aria-label="ลดน้ำหนึ่งแก้ว">−</button><button id="wp" class="pri" aria-label="เพิ่มน้ำหนึ่งแก้ว">+</button></div></div>
+    <div class="grid">${stat('sleep', 'moon', 'การนอน', rec.sleep ? rec.sleep + ' ชม.' : '—')}${stat('steps', 'shoe', 'ก้าวเดิน', rec.steps ? num(rec.steps) : '—')}${stat('ex', 'dumbbell', 'ออกกำลังกาย', minutes + ' นาที')}${stat('mood', 'smile', 'ความรู้สึก', esc(rec.mood || '—'))}</div>
+    <div id="edit"></div>
+    <div class="card"><h2>ก้าว 7 วัน</h2><div class="grid" style="--n:7;align-items:end;height:96px">${week.map((d, i) => `<div class="col center" style="gap:2px;justify-content:flex-end;height:96px"><div style="width:100%;height:${Math.round((steps[i] / max) * 72) + 4}px;border-radius:10px;background:var(--acc)" title="${steps[i]}"></div><span class="tiny">${at(d).getDate()}</span></div>`).join('')}</div></div>`);
+  const drawWater = () => { $('#wt').textContent = `น้ำ ${cups} / 8 แก้ว`; $('#cups').innerHTML = Array.from({ length: 8 }, (_, i) => `<div class="center col">${pic(i < cups ? 'water' : 'glass0', 34)}</div>`).join(''); };
+  const setWater = async (n) => { cups = Math.max(0, Math.min(30, n)); drawWater(); await q(db.from('water_logs').upsert({ user_id: S.user.id, day, glasses: cups })); };
+  drawWater();
+  $('#wm').onclick = () => setWater(cups - 1);
+  $('#wp').onclick = () => setWater(cups + 1);
+  const put = async (key, value) => { now[day] = { ...rec, [key]: value }; await kvSet('health:' + month, now); renderHealth(); };
+  on('[data-stat]', (el) => {
+    const key = el.dataset.stat;
+    if (key === 'ex') { S.day = day; return go('exercise'); }
+    if (key === 'mood') {
+      $('#edit').innerHTML = `<div class="card"><h2>วันนี้รู้สึกยังไง</h2><div class="row" style="flex-wrap:wrap">${['สดชื่น', 'ปกติ', 'เหนื่อย', 'เครียด', 'ง่วง'].map((m) => `<button data-mood="${m}" class="${rec.mood === m ? 'on' : ''}">${m}</button>`).join('')}</div></div>`;
+      return on('[data-mood]', (b) => put('mood', b.dataset.mood));
+    }
+    const [title, max2, step] = key === 'sleep' ? ['นอนกี่ชั่วโมง', 24, 0.5] : ['เดินกี่ก้าว', 100000, 1];
+    $('#edit').innerHTML = `<form class="card" id="ef"><label>${title}<input name="v" type="number" min="0" max="${max2}" step="${step}" required value="${esc(rec[key] || '')}"></label><button class="pri">บันทึก</button></form>`;
+    $('#ef').onsubmit = (e) => { e.preventDefault(); put(key, Number(e.target.elements.v.value)); };
+  });
+}
+
+/* ---------- ตารางออกกำลังกาย ---------- */
+const CARDIO = ['เดินเร็ว', 'จ๊อกกิ้ง', 'ปั่นจักรยาน', 'ว่ายน้ำ', 'เต้น'];
+const CARDIO_ICON = ['walk', 'jog', 'bike', 'swim', 'dance'];
+const SETS = { A: [['squat', 'สควอต'], ['pushup', 'วิดพื้น'], ['row', 'ดึงยาง'], ['plank', 'แพลงก์']], B: [['lunge', 'ลันจ์'], ['bridge', 'สะพานก้น'], ['press', 'ดันไหล่'], ['deadbug', 'เดดบั๊ก']] };
+const seg = (cur) => `<div class="seg"><button data-back="workout" class="${cur === 'workout' ? 'on' : ''}">ตารางสัปดาห์</button><button data-back="exercise" class="${cur === 'exercise' ? 'on' : ''}">บันทึกกิจกรรม</button></div>`;
+async function renderWorkout() {
+  const v = newView();
+  const w = await kvGet('workout', { days: 3, min: 30, cardio: 0 });
+  if (v !== S.view) return;
+  const plan = { 1: ['W'], 2: ['W', 'W'], 3: ['W', 'W', 'F'], 4: ['W', 'C', 'W', 'F'], 5: ['W', 'C', 'W', 'C', 'F'], 6: ['W', 'C', 'W', 'C', 'W', 'F'] }[w.days];
+  const pos = { 1: [2], 2: [0, 3], 3: [0, 2, 5], 4: [0, 1, 3, 5], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5] }[w.days];
+  let n = 0, aer = 0, str = 0;
+  const rows = WD.map((d, i) => {
+    const k = pos.includes(i) ? plan[pos.indexOf(i)] : 'R';
+    let t = 'พัก', ico = 'moon', set = null;
+    if (k === 'W') { set = n % 2 ? 'B' : 'A'; n++; str++; t = 'เวท ' + set; ico = 'dumbbell'; }
+    if (k === 'C') { aer += w.min; t = CARDIO[w.cardio]; ico = CARDIO_ICON[w.cardio]; }
+    if (k === 'F') { aer += w.min; t = 'ฟรีเดย์'; ico = 'smile'; }
+    return `<div class="card" style="padding:6px 10px;gap:4px;${k === 'R' ? 'background:transparent;box-shadow:none' : ''}"><div class="row"><b style="width:24px">${d}</b>${pic(ico, 42)}<span class="grow" style="font-weight:600">${t}</span><span class="mute">${k === 'R' ? '' : w.min + ' นาที'}</span></div>${set ? `<div class="grid" style="--n:4;padding-left:30px">${SETS[set].map(([key, name]) => `<div class="col center" style="gap:0">${pic(key, 46)}<span style="font-size:10px">${name}</span></div>`).join('')}</div>` : ''}</div>`;
+  }).join('');
+  page(`${header('ออกกำลังกาย', 'ตารางประจำสัปดาห์', 'health', false)}${trackbar('workout')}${seg('workout')}
+    <h2>กี่วันต่อสัปดาห์</h2><div class="grid" style="--n:6;gap:6px">${[1, 2, 3, 4, 5, 6].map((d) => `<button data-days="${d}" class="${d === w.days ? 'on' : ''}" style="padding:0">${d}</button>`).join('')}</div>
+    ${rows}<div class="grid"><div class="card center">${pic('walk', 34)}<b>${aer} / 150</b><span class="tiny">นาทีคาร์ดิโอ</span></div><div class="card center">${pic('dumbbell', 34)}<b>${str} / 2</b><span class="tiny">วันเวท</span></div></div>
+    <span class="mute">${aer < 150 ? 'เดินเร็วเพิ่มอีก ' + (150 - aer) + ' นาทีในสัปดาห์นี้' : 'ครบเกณฑ์แล้ว เก่งมาก'}</span><button class="link" data-back="refs">เกณฑ์มาจากไหน</button>`);
+  on('[data-days]', async (el) => { await kvSet('workout', { ...w, days: Number(el.dataset.days) }); renderWorkout(); });
+}
+let actCat = 0;
+async function renderExercise() {
+  const v = newView();
+  const day = S.day;
+  const rows = await q(mine('exercise_logs').eq('day', day).order('id'));
+  if (v !== S.view) return;
+  const [, , list] = ACTS[actCat];
+  page(`${header('ออกกำลังกาย', thDate(day, { weekday: 'long', day: 'numeric', month: 'short' }), 'health', false)}${trackbar('workout')}${seg('exercise')}
+    <div class="between"><button id="prev" aria-label="วันก่อนหน้า">‹</button><span class="acc">${num(rows.reduce((a, x) => a + x.kcal, 0))} kcal</span><button id="next" aria-label="วันถัดไป">›</button></div>
+    <div class="grid" style="--n:4">${ACTS.map(([i, t], k) => `<button class="tile ${k === actCat ? 'on' : ''}" data-cat="${k}">${pic(i, 44)}<span>${t}</span></button>`).join('')}</div>
+    <form id="mf" class="card"><label>กิจกรรม<select name="a">${list.map(([name], i) => `<option value="${i}">${name}</option>`).join('')}</select></label>
+    <label>กี่นาที<input name="min" type="number" min="1" max="600" value="30" required></label><button class="pri">บันทึก</button><span class="tiny">แคลประมาณจากค่า MET และน้ำหนักของคุณ</span></form>
+    <div class="card">${rows.map((x) => `<div class="row"><span class="grow">${esc(x.name)} · ${x.minutes} นาที</span><span class="mute">${num(x.kcal)} kcal</span><button class="link" data-del="${x.id}" aria-label="ลบ">✕</button></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>`);
+  on('[data-cat]', (el) => { actCat = Number(el.dataset.cat); renderExercise(); });
+  $('#prev').onclick = () => { S.day = addDays(day, -1); renderExercise(); };
+  $('#next').onclick = () => { S.day = addDays(day, 1); renderExercise(); };
+  $('#mf').onsubmit = async (e) => {
+    e.preventDefault();
+    const [name, met] = list[e.target.elements.a.value];
+    const minutes = Number(e.target.elements.min.value);
+    await q(db.from('exercise_logs').insert({ day, name: name.slice(0, 80), minutes, kcal: Math.round((met * S.body.weight * minutes) / 60) }));
+    renderExercise();
+  };
+  on('[data-del]', async (el) => { await q(db.from('exercise_logs').delete().eq('id', el.dataset.del)); renderExercise(); });
+}
+
+/* ---------- IF ---------- */
+const FASTS = [['12:12', 12, 'เริ่มต้น'], ['14:10', 14, 'ง่าย'], ['16:8', 16, 'นิยม'], ['18:6', 18, 'ปานกลาง'], ['20:4', 20, 'ยาก'], ['23:1', 23, 'ยากมาก']];
+async function renderFasting() {
+  const v = newView();
+  const f = await kvGet('if', { plan: 2, start: 12, since: null });
+  if (v !== S.view) return;
+  const hours = FASTS[f.plan][1];
+  const clock = (x) => String(x % 24).padStart(2, '0') + ':00';
+  page(`${header('อดอาหารแบบ IF', 'เลือกช่วงที่เหมาะกับคุณ', 'health', false)}${trackbar('fasting')}
+    <div class="grid" style="--n:3">${FASTS.map(([label, , level], i) => `<button class="tile ${i === f.plan ? 'on' : ''}" data-plan="${i}" style="min-height:54px;justify-content:center"><b>${label}</b><span class="tiny">${level}</span></button>`).join('')}</div>
+    <label class="between" style="flex-direction:row">เริ่มกินมื้อแรก<select id="start" style="width:auto">${Array.from({ length: 11 }, (_, i) => i + 6).map((h) => `<option value="${h}" ${h === f.start ? 'selected' : ''}>${clock(h)} น.</option>`).join('')}</select></label>
+    <div class="card center" id="clock"></div>
+    <button class="pri" id="flip">${f.since ? 'หยุดอด' : 'เริ่มอดตอนนี้'}</button>
+    <div class="mute center">กินได้ ${clock(f.start)} – ${clock(f.start + 24 - hours)}</div>
+    <div class="warn">ไม่เหมาะกับคนอายุต่ำกว่า 18 ปี ตั้งครรภ์หรือให้นม มีประวัติความผิดปกติของการกิน หรือเป็นเบาหวาน ถ้าเวียนหัวหรือไม่สบายให้หยุดแล้วกินอาหาร</div>`);
+  const tick = () => {
+    const passed = f.since ? (Date.now() - f.since) / 3600000 : 0;
+    const h = Math.floor(passed), m = Math.floor((passed - h) * 60);
+    $('#clock').innerHTML = ring(200, passed / hours, 'var(--acc)', `${h}:${String(m).padStart(2, '0')}`, f.since ? (passed >= hours ? 'ครบแล้ว' : 'อดมาแล้ว') : 'ยังไม่เริ่ม');
+  };
+  tick();
+  timer = setInterval(tick, 30000);
+  const put = async (patch) => { await kvSet('if', { ...f, ...patch }); renderFasting(); };
+  on('[data-plan]', (el) => put({ plan: Number(el.dataset.plan) }));
+  $('#start').onchange = (e) => put({ start: Number(e.target.value) });
+  $('#flip').onclick = () => put({ since: f.since ? null : Date.now() });
+}
+
+/* ---------- ประจำเดือน ---------- */
+let periodMonth = null;
+async function renderPeriod() {
+  const v = newView();
+  const data = await kvGet('period', { days: [], tags: {} });
+  if (v !== S.view) return;
+  const first = periodMonth || today().slice(0, 8) + '01';
+  const count = new Date(at(first).getFullYear(), at(first).getMonth() + 1, 0).getDate();
+  const starts = [...data.days].sort().filter((d) => !data.days.includes(addDays(d, -1)));
+  const gaps = starts.slice(1).map((d, i) => Math.round((at(d) - at(starts[i])) / 86400000)).filter((g) => g >= 15 && g <= 60);
+  const cycle = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : 28;
+  const next = starts.length ? addDays(starts[starts.length - 1], cycle) : null;
+  const left = next ? Math.round((at(next) - at(today())) / 86400000) : null;
+  const tags = data.tags[today()] || [];
+  page(`${header('ประจำเดือน', thDate(first, { month: 'long', year: 'numeric' }), 'health', false)}${trackbar('period')}
+    <div class="card center"><span class="mute">รอบถัดไปประมาณ</span><span class="big">${next === null ? 'แตะวันที่เพื่อเริ่มบันทึก' : left >= 0 ? 'อีก ' + left + ' วัน' : 'เลยมา ' + -left + ' วัน'}</span>${next ? `<span class="tiny">${thDate(next)} · รอบเฉลี่ย ${cycle} วัน${gaps.length ? '' : ' (ค่าตั้งต้น)'}</span>` : ''}</div>
+    <div class="between"><button id="prev" aria-label="เดือนก่อน">‹</button><span class="mute">${thDate(first, { month: 'long' })}</span><button id="next" aria-label="เดือนถัดไป">›</button></div>
+    <div class="cal">${WD.map((w) => `<span class="mute">${w}</span>`).join('')}${'<span></span>'.repeat((at(first).getDay() + 6) % 7)}${Array.from({ length: count }, (_, i) => addDays(first, i)).map((d) => `<button data-d="${d}" class="${data.days.includes(d) ? 'mark' : d === next ? 'due' : d === today() ? 'today' : ''}">${at(d).getDate()}</button>`).join('')}</div>
+    <h2>ปริมาณและอาการวันนี้</h2><div class="grid" style="--n:4">${['น้อย', 'ปานกลาง', 'มาก', 'ปวดท้อง', 'ปวดหัว', 'สิว', 'อยากหวาน', 'อารมณ์แปรปรวน'].map((t) => `<button data-tag="${t}" class="${tags.includes(t) ? 'on' : ''}" style="padding:0 4px;font-size:13px">${t}</button>`).join('')}</div>
+    <span class="tiny">วันคาดการณ์เป็นค่าประมาณ ใช้คุมกำเนิดไม่ได้</span>`);
+  const save = async () => { await kvSet('period', data); renderPeriod(); };
+  const move = (n) => { const d = at(first); d.setMonth(d.getMonth() + n); periodMonth = iso(d); renderPeriod(); };
+  $('#prev').onclick = () => move(-1);
+  $('#next').onclick = () => move(1);
+  on('[data-d]', (el) => { const d = el.dataset.d; data.days = data.days.includes(d) ? data.days.filter((x) => x !== d) : [...data.days, d]; save(); });
+  on('[data-tag]', (el) => { const t = el.dataset.tag; data.tags[today()] = tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t]; save(); });
+}
+
+/* ---------- ขับถ่าย ---------- */
+const KINDS = [['pebble', 'เม็ดแข็ง'], ['log', 'ปกติ'], ['swirl', 'นุ่มดี'], ['soft', 'เหลว'], ['water', 'เป็นน้ำ']];
+const COLORS = [['น้ำตาล', '#9A6238'], ['น้ำตาลเข้ม', '#5A3418'], ['เหลือง', '#D9A521'], ['เขียว', '#5E7D3A'], ['ดำ', '#1C1714'], ['แดง', '#B3261E'], ['ซีด เทา', '#D8CFC0']];
+async function renderBowel() {
+  const v = newView();
+  const key = 'bowel:' + today().slice(0, 7);
+  const list = await kvGet(key, []);
+  if (v !== S.view) return;
+  let kind = 2, color = 0;
+  page(`${header('บันทึกการขับถ่าย', 'แตะรูปทรง แล้วแตะสี', 'health', false)}${trackbar('bowel')}
+    <div class="grid" style="--n:3">${KINDS.map(([k, t], i) => `<button class="tile" data-kind="${i}">${POOP[k]}<span>${t}</span></button>`).join('')}</div>
+    <h2>สี</h2><div class="grid" style="--n:4">${COLORS.map(([t, c], i) => `<button class="tile" data-color="${i}" style="min-height:72px;justify-content:center"><span style="width:32px;height:32px;border-radius:16px;border:2px solid var(--ink);background:${c}"></span><span style="font-size:11px">${t}</span></button>`).join('')}</div>
+    <div class="warn" id="warn" hidden>สีดำ แดง หรือซีดเทา อาจมาจากอาหารหรือยา ถ้าไม่แน่ใจหรือเป็นซ้ำ ควรพบแพทย์</div><button class="pri" id="save">บันทึก</button>
+    <div class="card"><h2>เดือนนี้ ${list.length} ครั้ง</h2>${list.slice(-8).reverse().map((x) => `<div class="between"><span>${thDate(x.day)}</span><span class="mute">${KINDS[x.kind][1]} · ${COLORS[x.color][0]}</span></div>`).join('')}</div>`);
+  const draw = () => {
+    $$('[data-kind]').forEach((b) => b.classList.toggle('on', Number(b.dataset.kind) === kind));
+    $$('[data-color]').forEach((b) => b.classList.toggle('on', Number(b.dataset.color) === color));
+    $('#warn').hidden = color < 4;
+  };
+  on('[data-kind]', (el) => { kind = Number(el.dataset.kind); draw(); });
+  on('[data-color]', (el) => { color = Number(el.dataset.color); draw(); });
+  $('#save').onclick = async () => { await kvSet(key, [...list, { day: today(), kind, color }].slice(-200)); toast('บันทึกแล้ว'); renderBowel(); };
+  draw();
+}
+
+/* ---------- ร่างกายของฉัน ---------- */
+const PARTS = [['weight', 'น้ำหนัก', 'กก.', 60], ['chest', 'รอบอก', 'นิ้ว', 34], ['waist', 'รอบเอว', 'นิ้ว', 30], ['hip', 'สะโพก', 'นิ้ว', 37], ['arm', 'ต้นแขน', 'นิ้ว', 11], ['thigh', 'ต้นขา', 'นิ้ว', 20]];
+function renderBody() {
+  newView();
+  const read = (k) => (k === 'weight' ? Number(S.body.weight) : k === 'waist' ? toIn(S.body.waist) : toIn(S.extra[k])) || null;
+  const vals = Object.fromEntries(PARTS.map(([k]) => [k, read(k)]));
+  const startAt = S.extra.start || {};
+  const LIMIT = { weight: [25, 300], waist: [12, 98] }; // ตรงกับช่วงที่ฐานข้อมูลรับ
+  const note = (k, unit) => {
+    const d = startAt[k] && vals[k] ? Math.round((vals[k] - startAt[k]) * 10) / 10 : 0;
+    return !vals[k] ? 'ยังไม่ได้วัด' : d === 0 ? 'เท่าวันเริ่ม' : (d < 0 ? 'ลดลง ' : 'เพิ่มขึ้น ') + Math.abs(d) + ' ' + unit;
+  };
+  // วาดเฉพาะตัวละคร ไม่วาดทั้งหน้า จะได้ไม่เสียช่องที่กำลังพิมพ์
+  const preview = () => {
+    const ratio = vals.waist ? toCm(vals.waist) / S.body.height : null;
+    $('#me').innerHTML = `${avatar(120)}${ratio ? `<span class="${ratio < 0.5 ? 'acc' : 'warn'}">เอวต่อส่วนสูง ${ratio.toFixed(2)} ${ratio < 0.5 ? '· ต่ำกว่า 0.5 ตามเกณฑ์' : '· 0.5 ขึ้นไป ควรดูแล'}</span>` : ''}`;
+  };
+  const draw = () => {
+    page(`${header('ร่างกายของฉัน', 'กรอกตัวเลขแล้วตัวละครเปลี่ยนตาม', 'health', false)}${trackbar('body')}
+      <div class="card center" id="me"></div>
+      ${PARTS.map(([k, label, unit]) => `<label class="card row" style="flex-direction:row;padding:6px 12px"><div class="grow"><b>${label} (${unit})</b><div class="tiny" id="note-${k}">${note(k, unit)}</div></div><input data-k="${k}" type="text" inputmode="decimal" autocomplete="off" placeholder="—" value="${vals[k] ?? ''}" style="width:110px;text-align:center;font-weight:600"></label>`).join('')}
+      <button class="pri" id="save">บันทึกวันนี้</button><button id="dress">แต่งตัวละคร</button><button class="link" data-back="refs">เกณฑ์เอวต่อส่วนสูงมาจากไหน</button>`);
+    preview();
+    $$('input[data-k]').forEach((el) => {
+      el.onchange = () => {
+        const k = el.dataset.k;
+        const [, , unit] = PARTS.find((p) => p[0] === k);
+        const [min, max] = LIMIT[k] || [1, 99];
+        const n = Math.round(Number(el.value.trim().replace(',', '.')) * 10) / 10;
+        if (!(n >= min && n <= max)) {
+          if (el.value.trim()) toast(`กรอกได้ ${min}–${max} ${unit}`);
+          el.value = vals[k] ?? '';
+          return;
+        }
+        vals[k] = n;
+        el.value = n;
+        // ตัวละครเปลี่ยนทันทีก่อนบันทึก
+        if (k === 'weight') S.body.weight = n; else if (k === 'waist') S.body.waist = toCm(n); else S.extra[k] = toCm(n);
+        $('#note-' + k).textContent = note(k, unit);
+        preview();
+      };
+    });
+    $('#dress').onclick = () => renderCreator(() => go('body'));
+    $('#save').onclick = async () => {
+      S.extra.start = { ...vals, ...startAt };
+      await q(db.from('body').update({ weight: S.body.weight, waist: S.body.waist }).eq('user_id', S.user.id));
+      await kvSet('extra', S.extra);
+      await kvSet('measure:' + today(), vals);
+      toast('บันทึกแล้ว');
+      go('body');
+    };
+  };
+  draw();
+}
+
+/* ---------- ที่มาของตัวเลข ---------- */
+function renderRefs() {
+  newView();
+  const item = (t, v) => `<div class="card"><h2>${t}</h2><span class="mute">${v}</span></div>`;
+  page(`${header('ที่มาของตัวเลข', 'เป็นค่าแนะนำทั่วไป ไม่ใช่คำแนะนำทางการแพทย์', 'me', false)}
+    ${item('เป้าแคลต่อวัน', 'สูตร Mifflin-St Jeor คูณระดับกิจกรรม')}
+    ${item('โปรตีน คาร์บ ไขมัน', 'โปรตีน 1.2 ก. ต่อน้ำหนัก 1 กก. (เล่นเวท 1.6) ถ้า BMI เกิน 25 คิดจากน้ำหนักที่ BMI 25 · ไขมัน 30% ของแคล · คาร์บคือแคลที่เหลือ')}
+    ${item('ออกกำลังกาย', 'WHO: แอโรบิกปานกลาง 150 นาที และเวท 2 วันต่อสัปดาห์ สำหรับผู้ใหญ่')}
+    ${item('น้ำตาล โซเดียม ใยอาหาร', 'WHO: โซเดียมไม่เกิน 2,000 มก. น้ำตาลเติมควรต่ำกว่า 5% ของพลังงาน ใยอาหารอย่างน้อย 25 ก.')}
+    ${item('เอวต่อส่วนสูง', 'NICE: ควรต่ำกว่า 0.5')}
+    ${item('แคลของอาหาร', 'เป็นค่าประมาณตัวอย่าง ยังไม่ได้ตรวจกับแหล่งข้อมูลจริง')}`);
+}
