@@ -117,15 +117,18 @@ async function renderHome() {
   let carb = Math.max(0, Math.round((goal - protein * 4 - fat * 9) / 4));
   const macro = (k, name, value, want, color) => `<div class="col center" style="gap:2px">${pic(k, 36)}<b style="font-size:18px;color:${color}">${num(value)} g</b><div class="bar"><i style="width:${Math.min(100, (value / want) * 100)}%;background:${color}"></i></div><span style="font-size:12px">${name}</span><span class="tiny">เป้า ${num(want)} g</span></div>`;
   const missing = foods.length - known.length;
+  const pageWidth = () => $('#big').clientWidth + 16; // 16 = ช่องว่างระหว่างหน้า
+  const markDot = () => $$('[data-pg]').forEach((d) => d.classList.toggle('on', Number(d.dataset.pg) === homePage));
   const draw = () => {
-    $('#big').innerHTML = homePage === 0
-      ? `<div class="between"><button class="plain col center" id="body" style="gap:0">${avatar(128)}<span style="font-size:12px;text-decoration:underline;color:var(--acc)">${esc(S.body.weight)} กก.${S.body.waist ? ' · เอว ' + toIn(S.body.waist) + ' นิ้ว' : ''}</span></button>${ring(172, eaten / goal, 'var(--acc)', num(Math.abs(left)), (left >= 0 ? 'กินได้อีก / ' : 'เกินเป้า / ') + num(goal))}</div>
+    // สองหน้าวางเรียงกัน ปัดซ้ายขวาได้
+    $('#big').innerHTML = `<div class="col slide"><div class="between"><button class="plain col center" id="body" style="gap:0">${avatar(128)}<span style="font-size:12px;text-decoration:underline;color:var(--acc)">${esc(S.body.weight)} กก.${S.body.waist ? ' · เอว ' + toIn(S.body.waist) + ' นิ้ว' : ''}</span></button>${ring(172, eaten / goal, 'var(--acc)', num(Math.abs(left)), (left >= 0 ? 'กินได้อีก / ' : 'เกินเป้า / ') + num(goal))}</div>
          <div class="grid" style="--n:3;border-top:2px dashed var(--line);padding-top:8px">${macro('egg', 'โปรตีน', got('p'), protein, 'var(--p)')}${macro('rice', 'คาร์บ', got('c'), carb, '#A67C00')}${macro('avocado', 'ไขมัน', got('f'), fat, '#7B4BB7')}</div>
          <div class="center"><button id="lift" aria-pressed="${lift}" style="font-size:13px">${lift ? '✓ ' : ''}ฉันเล่นเวท</button></div>
-         <div class="tiny center">ค่าประมาณ ไม่ได้วัดจริง${missing ? ' · ไม่รวม ' + missing + ' รายการที่ไม่มีข้อมูล' : ''}</div>`
-      : `<div class="col center">${ring(150, glasses / 8, 'var(--p)', num(glasses * 250), '/ 2,000 มล.')}<div class="row"><button id="wm" aria-label="ลดน้ำ 1 แก้ว">−</button>${pic('water', 40)}<button id="wp" class="pri" aria-label="เพิ่มน้ำ 1 แก้ว">+ แก้ว</button></div></div>
-         <div class="grid" style="--n:4">${none('sugar', 'น้ำตาล', 'ไม่เกิน 24 g')}${none('salt', 'โซเดียม', 'ไม่เกิน 2,000')}${none('egg', 'คอเลสฯ', 'ติดตามไว้')}${none('veg', 'ใยอาหาร', 'อย่างน้อย 25 g')}</div>`;
-    $$('[data-pg]').forEach((d) => d.classList.toggle('on', Number(d.dataset.pg) === homePage));
+         <div class="tiny center">ค่าประมาณ ไม่ได้วัดจริง${missing ? ' · ไม่รวม ' + missing + ' รายการที่ไม่มีข้อมูล' : ''}</div></div>
+      <div class="col slide"><div class="col center">${ring(150, glasses / 8, 'var(--p)', num(glasses * 250), '/ 2,000 มล.')}<div class="row"><button id="wm" aria-label="ลดน้ำ 1 แก้ว">−</button>${pic('water', 40)}<button id="wp" class="pri" aria-label="เพิ่มน้ำ 1 แก้ว">+ แก้ว</button></div></div>
+         <div class="grid" style="--n:4">${none('sugar', 'น้ำตาล', 'ไม่เกิน 24 g')}${none('salt', 'โซเดียม', 'ไม่เกิน 2,000')}${none('egg', 'คอเลสฯ', 'ติดตามไว้')}${none('veg', 'ใยอาหาร', 'อย่างน้อย 25 g')}</div></div>`;
+    $('#big').scrollLeft = homePage * pageWidth();
+    markDot();
     if ($('#body')) $('#body').onclick = () => go('body');
     if ($('#lift')) $('#lift').onclick = async () => {
       lift = !lift;
@@ -146,7 +149,8 @@ async function renderHome() {
     ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div><div class="tiny">${MEALS[x.meal]}</div></div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
     <div class="grid"><button class="pri" id="add">${ui('log')} บันทึก</button><button id="lib">${ui('book')} คลังอาหาร</button></div>`);
   draw();
-  on('[data-pg]', (el) => { homePage = Number(el.dataset.pg); draw(); });
+  on('[data-pg]', (el) => $('#big').scrollTo({ left: Number(el.dataset.pg) * pageWidth(), behavior: 'smooth' }));
+  $('#big').onscroll = () => { homePage = Math.round($('#big').scrollLeft / pageWidth()); markDot(); };
   $('#add').onclick = () => { S.day = day; go('diary'); };
   $('#lib').onclick = () => go('library');
   $('#wf').onsubmit = async (e) => {

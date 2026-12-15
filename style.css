@@ -67,6 +67,10 @@ nav{position:fixed;z-index:5;left:0;right:0;bottom:0;background:var(--card);bord
 .netlify nav{padding-bottom:max(64px,calc(30px + env(safe-area-inset-bottom)))}
 .netlify main{padding-bottom:calc(156px + env(safe-area-inset-bottom))}
 .netlify #toast{bottom:152px}
+/* การ์ดหน้าแรกปัดเลื่อนได้ */
+#big{flex-direction:row;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}
+#big::-webkit-scrollbar{display:none}
+#big>.slide{flex:0 0 100%;min-width:0;justify-content:center;scroll-snap-align:start;scroll-snap-stop:always}
 nav button{flex-direction:column;gap:2px;border:0;background:transparent;padding:0;font-size:11px;color:var(--mute);min-height:48px}
 nav button.on{color:var(--acc);font-weight:600}
 nav button.home{margin-top:-34px;color:var(--acc);font-size:13px;font-weight:600}
