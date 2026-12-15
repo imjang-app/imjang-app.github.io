@@ -35,7 +35,7 @@ async function renderRemind() {
       <input type="time" id="wt" value="${cfg.weight || '07:00'}" aria-label="เวลาเตือนชั่งน้ำหนัก">
       <button class="pri">${sub ? 'บันทึกเวลา' : 'เปิดแจ้งเตือน'}</button></form>
     ${sub ? '<button id="off">ปิดแจ้งเตือนเครื่องนี้</button>' : ''}
-    <p class="mute center">อาจเด้งช้าหรือเร็วกว่าที่ตั้งได้ไม่เกิน 5 นาที</p>`);
+    <p class="mute center">แจ้งเตือนตามเวลาที่ตั้ง อาจช้าได้ประมาณ 1 นาที</p>`);
   const draw = () => {
     $('#times').innerHTML = water.map((t, i) => `<div class="row"><input class="grow" type="time" data-t="${i}" value="${t}" aria-label="เวลาเตือนกินน้ำ ${i + 1}"><button type="button" data-rm="${i}" aria-label="ลบเวลา ${i + 1}">ลบ</button></div>`).join('') || '<span class="mute">ไม่เตือนกินน้ำ</span>';
     $('#more').hidden = water.length >= 8;
@@ -46,7 +46,7 @@ async function renderRemind() {
   $('#more').onclick = () => { water.push('12:00'); draw(); };
   $('#nf').onsubmit = async (e) => {
     e.preventDefault();
-    if (!key) return toast('ระบบแจ้งเตือนยังไม่พร้อม ลองใหม่ในอีก 5 นาที');
+    if (!key) return toast('ระบบแจ้งเตือนยังไม่พร้อม ลองใหม่ในอีก 1 นาที');
     // ต้องขออนุญาตทันทีที่กดปุ่ม ไม่งั้น iPhone ไม่ยอมถาม
     if ((await Notification.requestPermission()) !== 'granted') return toast('ยังไม่ได้อนุญาตแจ้งเตือน เปิดได้ในการตั้งค่าของเครื่อง');
     const next = { water: [...new Set(water.filter(Boolean))].sort(), weight: $('#won').checked ? $('#wt').value || null : null };
