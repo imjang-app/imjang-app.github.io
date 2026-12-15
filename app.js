@@ -307,6 +307,7 @@ function mealNow() { const h = new Date().getHours(); return h < 11 ? 0 : h < 15
 function renderLibrary() {
   newView();
   page(`${header('คลังอาหาร', `${FOODS.length} เมนู · แคลเป็นค่าประมาณตัวอย่าง`)}
+    ${libSeg('library')}
     <input id="s" type="search" placeholder="ค้นหาเมนู เช่น กะเพรา" aria-label="ค้นหาเมนู">
     <div class="grid" style="--n:3;gap:6px">${['ทั้งหมด', ...CATS, 'ของฉัน'].map((c, i) => `<button data-c="${i - 1}" style="padding:0 4px;font-size:14px">${c}</button>`).join('')}</div>
     <span class="mute">แตะเมนูเพื่อบันทึกลงวันนี้</span>
@@ -438,12 +439,12 @@ const SCREENS = {
   home: renderHome, diary: renderDiary, library: renderLibrary, me: renderMe,
   plan: () => renderPlan(), health: () => renderHealth(), workout: () => renderWorkout(), exercise: () => renderExercise(),
   fasting: () => renderFasting(), period: () => renderPeriod(), bowel: () => renderBowel(), body: () => renderBody(), refs: () => renderRefs(),
-  progress: () => renderProgress(), goals: () => renderGoals(),
+  progress: () => renderProgress(), goals: () => renderGoals(), recipes: () => renderRecipes(),
 };
 const NAV = [['diary', 'log', 'บันทึก'], ['library', 'book', 'คลังอาหาร'], ['home', 'home', 'หน้าหลัก'], ['plan', 'cal', 'วางแผน'], ['health', 'heart', 'สุขภาพ']];
 const UNDER_HEALTH = ['progress', 'workout', 'exercise', 'fasting', 'period', 'bowel', 'body'];
 function drawNav() {
-  const cur = UNDER_HEALTH.includes(S.tab) ? 'health' : S.tab;
+  const cur = UNDER_HEALTH.includes(S.tab) ? 'health' : S.tab === 'recipes' ? 'library' : S.tab;
   $('#nav').hidden = false;
   $('#nav').innerHTML = NAV.map(([k, i, t]) => (k === 'home'
     ? `<button data-tab="${k}" class="home"><span class="orb">${ui(i, 34)}</span>${t}</button>`
