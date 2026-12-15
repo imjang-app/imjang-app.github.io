@@ -191,6 +191,7 @@ async function renderHome() {
   const monthKey = 'weight:' + day.slice(0, 7);
   const lastMonthKey = 'weight:' + addDays(day.slice(0, 8) + '01', -1).slice(0, 7);
   const [foods, water, diet, weights, lastMonth] = await Promise.all([q(mine('food_logs').eq('day', day).order('id')), q(mine('water_logs').eq('day', day)), kvGet('diet', { lift: false }), kvGet(monthKey, {}), kvGet(lastMonthKey, {})]);
+  const { ml } = await kvGet('water', { ml: 250 }); // ขนาดแก้ว/ขวดที่ผู้ใช้ตั้งเอง
   if (v !== S.view) return;
   const history = { ...lastMonth, ...weights };
   const prevDay = Object.keys(history).filter((d) => d < day).sort().pop();
@@ -220,7 +221,7 @@ async function renderHome() {
          <div class="grid" style="--n:3;border-top:2px dashed var(--line);padding-top:8px">${macro('egg', 'โปรตีน', got('p'), protein, 'var(--p)')}${macro('rice', 'คาร์บ', got('c'), carb, '#A67C00')}${macro('avocado', 'ไขมัน', got('f'), fat, '#7B4BB7')}</div>
          <div class="row" style="justify-content:center;gap:8px">${diet.p ? '' : `<button id="lift" aria-pressed="${diet.lift}" style="font-size:13px">${diet.lift ? '✓ ' : ''}ฉันเล่นเวท</button>`}<button data-back="goals" style="font-size:13px">แก้เป้าเอง</button></div>
          <div class="tiny center">${diet.kcal || diet.p || diet.c != null || diet.f ? 'ใช้เป้าที่ตั้งเอง · ' : ''}ค่าประมาณ ไม่ได้วัดจริง${missing ? ' · ไม่รวม ' + missing + ' รายการที่ไม่มีข้อมูล' : ''}</div></div>
-      <div class="col slide"><div class="col center">${ring(150, glasses / 8, 'var(--p)', num(glasses * 250), '/ 2,000 มล.')}<div class="row"><button id="wm" aria-label="ลดน้ำ 1 แก้ว">−</button>${pic('water', 40)}<button id="wp" class="pri" aria-label="เพิ่มน้ำ 1 แก้ว">+ แก้ว</button></div></div>
+      <div class="col slide"><div class="col center">${ring(150, (glasses * ml) / 2000, 'var(--p)', num(glasses * ml), '/ 2,000 มล.')}<div class="row"><button id="wm" aria-label="ลดน้ำ ${ml} มล.">−</button>${pic('water', 40)}<button id="wp" class="pri" aria-label="เพิ่มน้ำ ${ml} มล.">+ ${num(ml)} มล.</button></div></div>
          <div class="grid" style="--n:4">${none('sugar', 'น้ำตาล', 'ไม่เกิน 24 g')}${none('salt', 'โซเดียม', 'ไม่เกิน 2,000')}${none('egg', 'คอเลสฯ', 'ติดตามไว้')}${none('veg', 'ใยอาหาร', 'อย่างน้อย 25 g')}</div></div>`;
     $('#big').scrollLeft = homePage * pageWidth();
     markDot();

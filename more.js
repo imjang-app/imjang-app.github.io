@@ -141,6 +141,7 @@ async function renderHealth() {
   const v = newView();
   const day = today(), month = day.slice(0, 7);
   const [water, moves, now, before] = await Promise.all([q(mine('water_logs').eq('day', day)), q(mine('exercise_logs').eq('day', day)), kvGet('health:' + month, {}), kvGet('health:' + addDays(day, -7).slice(0, 7), {})]);
+  const { ml } = await kvGet('water', { ml: 250 });
   if (v !== S.view) return;
   const rec = now[day] || {};
   let cups = water[0]?.glasses || 0;
@@ -150,13 +151,25 @@ async function renderHealth() {
   const max = Math.max(1, ...steps);
   const stat = (key, k, label, value) => `<button class="tile" data-stat="${key}">${pic(k, 58)}<b>${value}</b><span class="mute">${label}</span></button>`;
   page(`${header('สุขภาพ', thDate(day, { weekday: 'long', day: 'numeric', month: 'short' }))}${trackbar(null)}
-    <div class="card center"><h2 id="wt"></h2><div class="grid" style="--n:8;gap:2px;width:100%" id="cups"></div><div class="row"><button id="wm" aria-label="ลดน้ำหนึ่งแก้ว">−</button><button id="wp" class="pri" aria-label="เพิ่มน้ำหนึ่งแก้ว">+</button></div></div>
+    <div class="card center"><h2 id="wt"></h2><div class="grid" style="--n:${Math.min(8, Math.ceil(2000 / ml))};gap:2px;width:100%" id="cups"></div><div class="row"><button id="wm" aria-label="ลดน้ำ ${ml} มล.">−</button><button id="wp" class="pri" aria-label="เพิ่มน้ำ ${ml} มล.">+ ${num(ml)} มล.</button></div>
+    <form class="row" id="sizef" style="width:100%"><label class="grow" style="text-align:left">กดครั้งละ (มล.)<input id="size" type="text" inputmode="numeric" autocomplete="off" value="${ml}"></label><button style="align-self:flex-end">ตั้งค่า</button></form><span class="tiny">เช่น ขวดคริสตัล 600</span></div>
     <div class="grid">${stat('sleep', 'moon', 'การนอน', rec.sleep ? rec.sleep + ' ชม.' : '—')}${stat('steps', 'shoe', 'ก้าวเดิน', rec.steps ? num(rec.steps) : '—')}${stat('ex', 'dumbbell', 'ออกกำลังกาย', minutes + ' นาที')}${stat('mood', 'smile', 'ความรู้สึก', esc(rec.mood || '—'))}</div>
     <div id="edit"></div>
     <div class="card"><h2>ก้าว 7 วัน</h2><div class="grid" style="--n:7;align-items:end;height:96px">${week.map((d, i) => `<div class="col center" style="gap:2px;justify-content:flex-end;height:96px"><div style="width:100%;height:${Math.round((steps[i] / max) * 72) + 4}px;border-radius:10px;background:var(--acc)" title="${steps[i]}"></div><span class="tiny">${at(d).getDate()}</span></div>`).join('')}</div></div>`);
-  const drawWater = () => { $('#wt').textContent = `น้ำ ${cups} / 8 แก้ว`; $('#cups').innerHTML = Array.from({ length: 8 }, (_, i) => `<div class="center col">${pic(i < cups ? 'water' : 'glass0', 34)}</div>`).join(''); };
+  const drawWater = () => { $('#wt').textContent = `น้ำ ${num(cups * ml)} / 2,000 มล.`; $('#cups').innerHTML = Array.from({ length: Math.ceil(2000 / ml) }, (_, i) => `<div class="center col">${pic(i < cups ? 'water' : 'glass0', 34)}</div>`).join(''); };
   const setWater = async (n) => { cups = Math.max(0, Math.min(30, n)); drawWater(); await q(db.from('water_logs').upsert({ user_id: S.user.id, day, glasses: cups })); };
   drawWater();
+  $('#sizef').onsubmit = async (e) => {
+    e.preventDefault();
+    const next = Number($('#size').value.trim());
+    if (!(Number.isInteger(next) && next >= 100 && next <= 2000)) return toast('กรอกขนาด 100–2,000 มล.');
+    // ปริมาณที่ดื่มไปแล้ววันนี้ให้คงเดิมใกล้ที่สุด
+    const kept = cups ? Math.max(1, Math.min(30, Math.round((cups * ml) / next))) : 0;
+    await kvSet('water', { ml: next });
+    if (kept !== cups) await setWater(kept);
+    toast('ตั้งเป็นครั้งละ ' + num(next) + ' มล. แล้ว');
+    renderHealth();
+  };
   $('#wm').onclick = () => setWater(cups - 1);
   $('#wp').onclick = () => setWater(cups + 1);
   const put = async (key, value) => { now[day] = { ...rec, [key]: value }; await kvSet('health:' + month, now); renderHealth(); };
