@@ -5,7 +5,7 @@ function renderIntro(done, back = null) {
   $('#nav').hidden = true;
   newView();
   page(`<div class="col center"><h1>วิธีใช้อิ่มจัง</h1><span class="mute">${back ? 'ดูซ้ำได้ตลอด' : 'ดูจบแล้วจึงเข้าใช้แอปได้ (ประมาณ 1 นาที)'}</span></div>
-    <video id="clip" src="intro.mp4" poster="intro.jpg" playsinline preload="auto" disablepictureinpicture style="width:100%;max-height:62vh;border-radius:20px;background:#A30F22"></video>
+    <video id="clip" src="intro.mp4?v=2" poster="intro.jpg" playsinline preload="auto" disablepictureinpicture style="width:100%;max-height:62vh;border-radius:20px;background:#A30F22"></video>
     <div class="tiny center" id="left"></div>
     <button class="pri" id="play">▶ เริ่มดู (เปิดเสียงด้วยนะ)</button>
     <button class="pri" id="enter" hidden>${back ? 'กลับ' : 'เข้าใช้แอป'}</button>
