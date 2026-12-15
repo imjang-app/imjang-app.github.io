@@ -17,7 +17,7 @@ const toIn = (cm) => (cm ? Math.round((cm / 2.54) * 10) / 10 : '');
 const toCm = (i) => (i ? Math.round(i * 254) / 100 : null);
 
 let db = null;
-const S = { user: null, me: null, body: null, extra: {}, look: null, tab: 'home', day: today(), view: 0, signup: false, own: [], cat: -1 };
+const S = { user: null, me: null, body: null, extra: {}, look: null, tab: 'home', day: today(), view: 0, signup: false, own: [], diet: {}, cat: -1 };
 
 function toast(msg) {
   const t = $('#toast');

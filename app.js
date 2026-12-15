@@ -33,10 +33,54 @@ function renderAuth() {
 }
 
 /* ---------- ข้อมูลร่างกายและเป้าหมาย ---------- */
-function target(b) {
+// เป้าที่คำนวณให้อัตโนมัติ
+function autoTarget(b) {
   const bmr = 10 * b.weight + 6.25 * b.height - 5 * b.age + (b.sex === 'm' ? 5 : -161);
   return Math.max(1200, Math.round((bmr * b.activity + Number(b.goal)) / 10) * 10);
 }
+// เป้าแคลที่ใช้จริง: ถ้าตั้งเองไว้ใช้ค่านั้น
+const target = (b) => S.diet?.kcal || autoTarget(b);
+function macroGoals(diet) {
+  const kcal = diet.kcal || autoTarget(S.body);
+  // น้ำหนักอ้างอิง: ถ้า BMI เกิน 25 ใช้น้ำหนักที่ BMI 25 แทนน้ำหนักจริง
+  const refWeight = Math.min(S.body.weight, 25 * (S.body.height / 100) ** 2);
+  const protein = diet.p ?? Math.round(refWeight * (diet.lift ? 1.6 : 1.2));
+  const fat = diet.f ?? Math.round((kcal * 0.3) / 9);
+  const carb = diet.c ?? Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
+  return { kcal, protein, carb, fat };
+}
+
+/* ---------- ตั้งเป้าเอง ---------- */
+function renderGoals() {
+  newView();
+  const auto = macroGoals({ lift: S.diet.lift });
+  const fields = [['kcal', 'แคลต่อวัน (kcal)', auto.kcal, 1000, 6000], ['p', 'โปรตีน (g)', auto.protein, 10, 400], ['c', 'คาร์บ (g)', auto.carb, 0, 900], ['f', 'ไขมัน (g)', auto.fat, 10, 300]];
+  page(`${header('ตั้งเป้าเอง', 'เว้นว่างช่องไหน แอปคำนวณช่องนั้นให้', 'home', false)}
+    <form class="card" id="gf">
+      ${fields.map(([k, label, hint]) => `<label>${label}<input data-g="${k}" type="text" inputmode="numeric" autocomplete="off" placeholder="อัตโนมัติ ${hint}" value="${S.diet[k] ?? ''}"></label>`).join('')}
+      <button class="pri">บันทึกเป้า</button></form>
+    <button id="reset">กลับไปใช้ค่าอัตโนมัติ</button>`);
+  const save = async (next) => {
+    await kvSet('diet', next);
+    S.diet = next;
+    toast('บันทึกเป้าแล้ว');
+    go('home');
+  };
+  $('#gf').onsubmit = async (e) => {
+    e.preventDefault();
+    const next = { lift: !!S.diet.lift };
+    for (const [k, label, , min, max] of fields) {
+      const text = $(`[data-g="${k}"]`).value.trim();
+      if (!text) continue;
+      const n = Math.round(Number(text.replace(',', '')));
+      if (!(n >= min && n <= max)) return toast(`${label} กรอกได้ ${min}–${max}`);
+      next[k] = n;
+    }
+    await save(next);
+  };
+  $('#reset').onclick = () => save({ lift: !!S.diet.lift });
+}
+
 function bodyForm() {
   const b = S.body || { weight: '', height: '', age: '', sex: 'f', activity: 1.375, goal: 0, waist: '' };
   const opt = (v, cur, t) => `<option value="${v}" ${Number(v) === Number(cur) || v === cur ? 'selected' : ''}>${t}</option>`;
@@ -109,12 +153,8 @@ async function renderHome() {
   // โปรตีน คาร์บ ไขมัน: เป้าคิดจากน้ำหนักและเป้าแคล ส่วนในอาหารเป็นค่าประมาณ
   const known = foods.map((x) => macrosOf(x.name)).filter(Boolean);
   const got = (k) => known.reduce((a, x) => a + x[k], 0);
-  // น้ำหนักอ้างอิง: ถ้า BMI เกิน 25 ใช้น้ำหนักที่ BMI 25 แทนน้ำหนักจริง
-  const refWeight = Math.min(S.body.weight, 25 * (S.body.height / 100) ** 2);
-  let lift = diet.lift;
-  let protein = Math.round(refWeight * (lift ? 1.6 : 1.2));
-  const fat = Math.round((goal * 0.3) / 9);
-  let carb = Math.max(0, Math.round((goal - protein * 4 - fat * 9) / 4));
+  S.diet = diet;
+  let { protein, carb, fat } = macroGoals(diet);
   const macro = (k, name, value, want, color) => `<div class="col center" style="gap:2px">${pic(k, 36)}<b style="font-size:18px;color:${color}">${num(value)} g</b><div class="bar"><i style="width:${Math.min(100, (value / want) * 100)}%;background:${color}"></i></div><span style="font-size:12px">${name}</span><span class="tiny">เป้า ${num(want)} g</span></div>`;
   const missing = foods.length - known.length;
   const pageWidth = () => $('#big').clientWidth + 16; // 16 = ช่องว่างระหว่างหน้า
@@ -123,19 +163,18 @@ async function renderHome() {
     // สองหน้าวางเรียงกัน ปัดซ้ายขวาได้
     $('#big').innerHTML = `<div class="col slide"><div class="between"><button class="plain col center" id="body" style="gap:0">${avatar(128)}<span style="font-size:12px;text-decoration:underline;color:var(--acc)">${esc(S.body.weight)} กก.${S.body.waist ? ' · เอว ' + toIn(S.body.waist) + ' นิ้ว' : ''}</span></button>${ring(172, eaten / goal, 'var(--acc)', num(Math.abs(left)), (left >= 0 ? 'กินได้อีก / ' : 'เกินเป้า / ') + num(goal))}</div>
          <div class="grid" style="--n:3;border-top:2px dashed var(--line);padding-top:8px">${macro('egg', 'โปรตีน', got('p'), protein, 'var(--p)')}${macro('rice', 'คาร์บ', got('c'), carb, '#A67C00')}${macro('avocado', 'ไขมัน', got('f'), fat, '#7B4BB7')}</div>
-         <div class="center"><button id="lift" aria-pressed="${lift}" style="font-size:13px">${lift ? '✓ ' : ''}ฉันเล่นเวท</button></div>
-         <div class="tiny center">ค่าประมาณ ไม่ได้วัดจริง${missing ? ' · ไม่รวม ' + missing + ' รายการที่ไม่มีข้อมูล' : ''}</div></div>
+         <div class="row" style="justify-content:center;gap:8px">${diet.p ? '' : `<button id="lift" aria-pressed="${diet.lift}" style="font-size:13px">${diet.lift ? '✓ ' : ''}ฉันเล่นเวท</button>`}<button data-back="goals" style="font-size:13px">แก้เป้าเอง</button></div>
+         <div class="tiny center">${diet.kcal || diet.p || diet.c != null || diet.f ? 'ใช้เป้าที่ตั้งเอง · ' : ''}ค่าประมาณ ไม่ได้วัดจริง${missing ? ' · ไม่รวม ' + missing + ' รายการที่ไม่มีข้อมูล' : ''}</div></div>
       <div class="col slide"><div class="col center">${ring(150, glasses / 8, 'var(--p)', num(glasses * 250), '/ 2,000 มล.')}<div class="row"><button id="wm" aria-label="ลดน้ำ 1 แก้ว">−</button>${pic('water', 40)}<button id="wp" class="pri" aria-label="เพิ่มน้ำ 1 แก้ว">+ แก้ว</button></div></div>
          <div class="grid" style="--n:4">${none('sugar', 'น้ำตาล', 'ไม่เกิน 24 g')}${none('salt', 'โซเดียม', 'ไม่เกิน 2,000')}${none('egg', 'คอเลสฯ', 'ติดตามไว้')}${none('veg', 'ใยอาหาร', 'อย่างน้อย 25 g')}</div></div>`;
     $('#big').scrollLeft = homePage * pageWidth();
     markDot();
     if ($('#body')) $('#body').onclick = () => go('body');
     if ($('#lift')) $('#lift').onclick = async () => {
-      lift = !lift;
-      protein = Math.round(refWeight * (lift ? 1.6 : 1.2));
-      carb = Math.max(0, Math.round((goal - protein * 4 - fat * 9) / 4));
+      diet.lift = !diet.lift;
+      ({ protein, carb, fat } = macroGoals(diet));
       draw();
-      await kvSet('diet', { lift });
+      await kvSet('diet', diet);
     };
     const setWater = async (n) => { glasses = Math.max(0, Math.min(30, n)); draw(); await q(db.from('water_logs').upsert({ user_id: S.user.id, day, glasses })); };
     if ($('#wp')) { $('#wp').onclick = () => setWater(glasses + 1); $('#wm').onclick = () => setWater(glasses - 1); }
@@ -399,7 +438,7 @@ const SCREENS = {
   home: renderHome, diary: renderDiary, library: renderLibrary, me: renderMe,
   plan: () => renderPlan(), health: () => renderHealth(), workout: () => renderWorkout(), exercise: () => renderExercise(),
   fasting: () => renderFasting(), period: () => renderPeriod(), bowel: () => renderBowel(), body: () => renderBody(), refs: () => renderRefs(),
-  progress: () => renderProgress(),
+  progress: () => renderProgress(), goals: () => renderGoals(),
 };
 const NAV = [['diary', 'log', 'บันทึก'], ['library', 'book', 'คลังอาหาร'], ['home', 'home', 'หน้าหลัก'], ['plan', 'cal', 'วางแผน'], ['health', 'heart', 'สุขภาพ']];
 const UNDER_HEALTH = ['progress', 'workout', 'exercise', 'fasting', 'period', 'bowel', 'body'];
@@ -423,7 +462,8 @@ async function start(user) {
   S.user = user;
   S.me = await q(db.from('profiles').select('*').eq('id', user.id).single());
   await q(db.from('profiles').update({ last_seen: today() }).eq('id', user.id));
-  const [body, own, extra, look] = await Promise.all([q(mine('body')), q(mine('foods').order('id')), kvGet('extra', {}), kvGet('look', null)]);
+  const [body, own, extra, look, diet] = await Promise.all([q(mine('body')), q(mine('foods').order('id')), kvGet('extra', {}), kvGet('look', null), kvGet('diet', { lift: false })]);
+  S.diet = diet;
   S.body = body[0] || null;
   S.own = own;
   S.extra = extra;
