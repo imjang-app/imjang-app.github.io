@@ -426,6 +426,7 @@ function renderMe() {
       <label class="check"><input type="checkbox" id="xmas" ${prefs.xmas ? 'checked' : ''}>ธีมคริสต์มาส</label>
     </div>
     ${S.me.is_owner ? '<button class="pri" id="friends">ใครใช้แอปบ้าง</button>' : ''}
+    <button data-back="remind">ตั้งเวลาแจ้งเตือน</button>
     <button id="how">วิธีเอาแอปไว้หน้าจอโฮม</button>
     <button id="refs">ที่มาของตัวเลข</button>
     <button id="out">ออกจากระบบ</button>
@@ -437,7 +438,7 @@ function renderMe() {
   if ($('#friends')) $('#friends').onclick = renderFriends;
   $('#refs').onclick = () => go('refs');
   $('#how').onclick = () => renderInstall(renderMe);
-  $('#out').onclick = async () => { await db.auth.signOut(); location.reload(); };
+  $('#out').onclick = async () => { await pushOff().catch(() => {}); await db.auth.signOut(); location.reload(); };
   $('#del').onclick = async () => {
     if (!confirm('ลบบัญชีและข้อมูลทั้งหมดถาวร กู้คืนไม่ได้ ยืนยันไหม')) return;
     await q(db.rpc('delete_me'));
@@ -460,7 +461,7 @@ const SCREENS = {
   home: renderHome, diary: renderDiary, library: renderLibrary, me: renderMe,
   plan: () => renderPlan(), health: () => renderHealth(), workout: () => renderWorkout(), exercise: () => renderExercise(),
   fasting: () => renderFasting(), period: () => renderPeriod(), bowel: () => renderBowel(), body: () => renderBody(), refs: () => renderRefs(),
-  progress: () => renderProgress(), goals: () => renderGoals(), recipes: () => renderRecipes(),
+  progress: () => renderProgress(), goals: () => renderGoals(), recipes: () => renderRecipes(), remind: () => renderRemind(),
 };
 const NAV = [['diary', 'log', 'บันทึก'], ['library', 'book', 'คลังอาหาร'], ['home', 'home', 'หน้าหลัก'], ['plan', 'cal', 'วางแผน'], ['health', 'heart', 'สุขภาพ']];
 const UNDER_HEALTH = ['progress', 'workout', 'exercise', 'fasting', 'period', 'bowel', 'body'];
