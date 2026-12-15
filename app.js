@@ -4,6 +4,21 @@ const TOPPINGS = [['ไข่ดาว', 120], ['ไข่เจียว', 250]
 const DRINK_TOPPINGS = [['ไข่มุก', 120], ['วิปครีม', 80], ['น้ำเชื่อม', 60]];
 
 /* ---------- เข้าสู่ระบบ ---------- */
+/* ---------- เอาแอปไว้หน้าจอโฮม ---------- */
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function renderInstall(back) {
+  newView();
+  const card = (title, steps) => `<div class="card"><h2>${title}</h2><ol style="margin:0;padding-left:20px;line-height:1.9">${steps.map((x) => `<li>${x}</li>`).join('')}</ol></div>`;
+  const ios = card('iPhone / iPad', ['เปิดแอปนี้ใน <b>Safari</b> (ถ้าเปิดจาก LINE หรือ IG ให้กดเปิดใน Safari ก่อน)', 'แตะปุ่ม <b>แชร์</b> (สี่เหลี่ยมมีลูกศรชี้ขึ้น) ถ้าไม่เห็นให้แตะ <b>⋯</b> ก่อน', 'เลื่อนลง เลือก <b>เพิ่มไปยังหน้าจอโฮม</b>', 'แตะ <b>เพิ่ม</b>']);
+  const android = card('Android', ['เปิดแอปนี้ใน <b>Chrome</b>', 'แตะ <b>⋮</b> มุมขวาบน', 'เลือก <b>เพิ่มลงในหน้าจอหลัก</b> หรือ <b>ติดตั้งแอป</b>', 'แตะ <b>ติดตั้ง</b> หรือ <b>เพิ่ม</b>']);
+  page(`<div class="col center"><h1>เอาไว้หน้าจอโฮม</h1><span class="mute">เปิดได้จากไอคอนเหมือนแอปทั่วไป</span></div>
+    ${/android/i.test(navigator.userAgent) ? android + ios : ios + android}
+    <p class="mute center">เปิดจากไอคอนครั้งแรก อาจต้องเข้าสู่ระบบอีกครั้ง</p>
+    <button class="pri" id="bk">กลับ</button>`);
+  window.scrollTo(0, 0);
+  $('#bk').onclick = back;
+}
+
 function renderAuth() {
   $('#nav').hidden = true;
   newView();
@@ -16,7 +31,9 @@ function renderAuth() {
       ${S.signup ? `<label>พิมพ์รหัสผ่านอีกครั้ง<input name="p2" type="password" required autocomplete="new-password"></label>` : ''}
       <button class="pri">${S.signup ? 'สมัครและเริ่มใช้' : 'เข้าสู่ระบบ'}</button>
     </form>
-    <p class="mute center">เจ้าของแอปเห็นชื่อผู้ใช้และวันที่เข้าใช้ ไม่เห็นรหัสผ่าน<br>ลืมรหัส ให้บอกเจ้าของแอปรีเซ็ต<br>อย่าใช้รหัสเดียวกับธนาคารหรือบัญชีสำคัญ</p>`);
+    <p class="mute center">เจ้าของแอปเห็นชื่อผู้ใช้และวันที่เข้าใช้ ไม่เห็นรหัสผ่าน<br>ลืมรหัส ให้บอกเจ้าของแอปรีเซ็ต<br>อย่าใช้รหัสเดียวกับธนาคารหรือบัญชีสำคัญ</p>
+    ${installed() ? '' : '<button id="how">วิธีเอาแอปไว้หน้าจอโฮม</button>'}`);
+  if ($('#how')) $('#how').onclick = () => renderInstall(renderAuth);
   $('#in').onclick = () => { S.signup = false; renderAuth(); };
   $('#up').onclick = () => { S.signup = true; renderAuth(); };
   $('#f').onsubmit = async (e) => {
@@ -184,6 +201,7 @@ async function renderHome() {
     <form class="card" id="wf"><div class="between"><h2>น้ำหนักวันนี้ (กก.)</h2><span class="tiny">${weightNote()}</span></div>
     <div class="row"><input id="kg" type="text" inputmode="decimal" autocomplete="off" aria-label="น้ำหนักวันนี้" placeholder="${esc(S.body.weight)}" value="${weights[day] ?? ''}" style="text-align:center;font-weight:600"><button class="pri" style="flex-shrink:0">บันทึก</button></div>
     <button type="button" class="link" data-back="progress">ดูกราฟความก้าวหน้า</button></form>
+    ${installed() ? '' : '<button id="how">วิธีเอาแอปไว้หน้าจอโฮม</button>'}
     <div class="card"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal</span></div>
     ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div><div class="tiny">${MEALS[x.meal]}</div></div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
     <div class="grid"><button class="pri" id="add">${ui('log')} บันทึก</button><button id="lib">${ui('book')} คลังอาหาร</button></div>`);
@@ -191,6 +209,7 @@ async function renderHome() {
   on('[data-pg]', (el) => $('#big').scrollTo({ left: Number(el.dataset.pg) * pageWidth(), behavior: 'smooth' }));
   $('#big').onscroll = () => { homePage = Math.round($('#big').scrollLeft / pageWidth()); markDot(); };
   $('#add').onclick = () => { S.day = day; go('diary'); };
+  if ($('#how')) $('#how').onclick = () => renderInstall(() => go('home'));
   $('#lib').onclick = () => go('library');
   $('#wf').onsubmit = async (e) => {
     e.preventDefault();
@@ -407,6 +426,7 @@ function renderMe() {
       <label class="check"><input type="checkbox" id="xmas" ${prefs.xmas ? 'checked' : ''}>ธีมคริสต์มาส</label>
     </div>
     ${S.me.is_owner ? '<button class="pri" id="friends">ใครใช้แอปบ้าง</button>' : ''}
+    <button id="how">วิธีเอาแอปไว้หน้าจอโฮม</button>
     <button id="refs">ที่มาของตัวเลข</button>
     <button id="out">ออกจากระบบ</button>
     <button class="link" id="del">ลบบัญชีและข้อมูลทั้งหมด</button>`);
@@ -416,6 +436,7 @@ function renderMe() {
   $('#xmas').onchange = (e) => { prefs.xmas = e.target.checked; applyTheme(); };
   if ($('#friends')) $('#friends').onclick = renderFriends;
   $('#refs').onclick = () => go('refs');
+  $('#how').onclick = () => renderInstall(renderMe);
   $('#out').onclick = async () => { await db.auth.signOut(); location.reload(); };
   $('#del').onclick = async () => {
     if (!confirm('ลบบัญชีและข้อมูลทั้งหมดถาวร กู้คืนไม่ได้ ยืนยันไหม')) return;
