@@ -428,6 +428,7 @@ function renderMe() {
     ${S.me.is_owner ? '<button class="pri" id="friends">ใครใช้แอปบ้าง</button>' : ''}
     <button data-back="remind">ตั้งเวลาแจ้งเตือน</button>
     <button id="how">วิธีเอาแอปไว้หน้าจอโฮม</button>
+    <button id="watch">ดูคลิปแนะนำ</button>
     <button id="refs">ที่มาของตัวเลข</button>
     <button id="out">ออกจากระบบ</button>
     <button class="link" id="del">ลบบัญชีและข้อมูลทั้งหมด</button>`);
@@ -438,6 +439,7 @@ function renderMe() {
   if ($('#friends')) $('#friends').onclick = renderFriends;
   $('#refs').onclick = () => go('refs');
   $('#how').onclick = () => renderInstall(renderMe);
+  $('#watch').onclick = () => { const back = () => go('me'); renderIntro(back, back); };
   $('#out').onclick = async () => { await pushOff().catch(() => {}); await db.auth.signOut(); location.reload(); };
   $('#del').onclick = async () => {
     if (!confirm('ลบบัญชีและข้อมูลทั้งหมดถาวร กู้คืนไม่ได้ ยืนยันไหม')) return;
@@ -481,7 +483,7 @@ function go(tab) {
 }
 // ปุ่มย้อนกลับและปุ่มโปรไฟล์บนหัวทุกหน้า
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-back]'); if (b) go(b.dataset.back); });
-async function start(user) {
+async function start(user, skipIntro = false) {
   S.user = user;
   S.me = await q(db.from('profiles').select('*').eq('id', user.id).single());
   await q(db.from('profiles').update({ last_seen: today() }).eq('id', user.id));
@@ -492,6 +494,7 @@ async function start(user) {
   S.extra = extra;
   S.look = look;
   $('#nav').hidden = true;
+  if (!skipIntro && !(await kvGet('intro', false))) return renderIntro(async () => { await kvSet('intro', true); await start(user, true); });
   if (!S.body) return renderOnboarding();
   if (!S.look) return renderCreator(() => go('home'));
   go('home');
