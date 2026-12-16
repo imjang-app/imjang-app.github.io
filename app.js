@@ -165,7 +165,12 @@ function bindBody(after) {
   };
 }
 
-const allFoods = () => FOODS.concat(S.own.map((x) => ({ n: x.name, k: x.kcal, c: -1, i: 'smile', g: '' })));
+// คลัง = เมนูมาตรฐาน + เมนูของฉัน + สินค้าที่ใครก็ได้สแกนไว้ (c: -2)
+const allFoods = () => FOODS.concat(
+  S.own.map((x) => ({ n: x.name, k: x.kcal, c: -1, i: 'smile', g: '' })),
+  (S.shared || []).filter((b) => !S.own.some((x) => x.name === b.name)).map((b) => ({ n: b.name, k: b.kcal, c: -2, i: 'smile', g: '', prod: b })),
+);
+const loadShared = async () => { try { S.shared = await q(db.from('barcodes').select('*')); } catch { S.shared ||= []; } };
 const norm = (s) => s.toLowerCase().replace(/[่-์\s]/g, '').replace(/กระ/g, 'กะ');
 function suggest(text) {
   const n = norm(text);
@@ -316,6 +321,7 @@ function renderAdd(meal) {
   show();
 }
 function renderChosen(meal, food) {
+  if (food.prod) return renderProduct(meal, food.prod, () => go('library'));
   const drink = CATS[food.c] === 'เครื่องดื่ม';
   const tops = CATS[food.c] === 'ของว่าง' ? [] : drink ? DRINK_TOPPINGS : TOPPINGS;
   const count = tops.map(() => 0);
@@ -367,7 +373,7 @@ function renderNewFood(name, done, back) {
 /* ---------- คลังอาหาร ---------- */
 function mealNow() { const h = new Date().getHours(); return h < 11 ? 0 : h < 15 ? 1 : h < 21 ? 2 : 3; }
 function renderLibrary() {
-  newView();
+  const v = newView();
   page(`${header('คลังอาหาร', `${FOODS.length} เมนู · แคลเป็นค่าประมาณตัวอย่าง`)}
     ${libSeg('library')}
     <input id="s" type="search" placeholder="ค้นหาเมนู เช่น กะเพรา" aria-label="ค้นหาเมนู">
@@ -378,9 +384,9 @@ function renderLibrary() {
   const show = () => {
     const text = $('#s').value.trim();
     const mineCat = S.cat === CATS.length;
-    const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text));
+    const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => (a.c < 0 ? 0 : 1) - (b.c < 0 ? 0 : 1)); // ที่เพิ่มกันเองขึ้นก่อน
     $$('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === S.cat));
-    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${icon(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
+    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${icon(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${f.prod ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
     on('[data-f]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f]); });
   };
   $('#s').oninput = show;
@@ -389,6 +395,7 @@ function renderLibrary() {
   $('#scan').onclick = () => { S.day = today(); renderScan(mealNow(), () => go('library')); };
   $('#build').onclick = () => renderBuild('', () => renderLibrary(), renderLibrary);
   show();
+  loadShared().then(() => { if (v === S.view) show(); });
 }
 
 /* ---------- แต่งตัวละคร ---------- */
@@ -535,6 +542,7 @@ async function start(user, skipIntro = false) {
   await q(db.from('profiles').update({ last_seen: today() }).eq('id', user.id));
   const [body, own, extra, look, diet, myPF] = await Promise.all([q(mine('body')), q(mine('foods').order('id')), kvGet('extra', {}), kvGet('look', null), kvGet('diet', { lift: false }), kvGet('myfoods', {})]);
   S.myPF = myPF;
+  loadShared();
   S.diet = diet;
   S.body = body[0] || null;
   S.own = own;
