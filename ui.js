@@ -52,12 +52,19 @@ function header(title, sub = '', back = null, profile = true) {
 }
 if (location.hostname.endsWith('.netlify.app')) document.documentElement.classList.add('netlify');
 // ตอนเปิดจากหน้าจอโฮมไม่มีปุ่มรีเฟรชของเบราว์เซอร์ จึงมีให้ในแอป
-document.addEventListener('click', (e) => { if (e.target.closest('[data-reload]')) location.reload(); });
+// โหลดใหม่จริง: เบราว์เซอร์จำไฟล์ไว้ 10 นาที ถ้า reload เฉย ๆ อาจได้แอปเวอร์ชันเก่า
+async function freshReload() {
+  const urls = [location.href, ...$$('script[src], link[rel="stylesheet"]').map((el) => el.src || el.href)].filter((u) => u.startsWith(location.origin));
+  const all = Promise.all(urls.map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
+  await Promise.race([all, new Promise((r) => setTimeout(r, 6000))]);
+  location.reload();
+}
+document.addEventListener('click', (e) => { if (e.target.closest('[data-reload]')) { toast('กำลังโหลดเวอร์ชันล่าสุด…'); freshReload(); } });
 // กลับเข้ามาหลังพักไว้นานกว่า 30 นาที ให้โหลดใหม่เอง (ได้ของล่าสุดและวันที่ถูกต้อง)
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) hiddenAt = Date.now();
-  else if (hiddenAt && Date.now() - hiddenAt > 30 * 60 * 1000) location.reload();
+  else if (hiddenAt && Date.now() - hiddenAt > 30 * 60 * 1000) freshReload();
 });
 function svg(inner, size, plate = true) {
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 100 100" style="flex-shrink:0">${plate ? '<circle cx="50" cy="50" r="48" fill="#FFE7C2"/>' : ''}<g stroke="${ICON_LINE}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${inner}</g></svg>`;
