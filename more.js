@@ -292,6 +292,7 @@ function editHkRow(btn, x) {
     renderHealth();
   };
 }
+let healthTab = 'ex';
 async function renderHealth() {
   const v = newView();
   const day = today(), month = day.slice(0, 7);
@@ -307,18 +308,17 @@ async function renderHealth() {
   const maxBurn = Math.max(1, ...burned);
   const steps = week.map((d) => (now[d] || before[d] || {}).steps || 0);
   const max = Math.max(1, ...steps);
-  const stat = (key, k, label, value) => `<button class="tile" data-stat="${key}">${pic(k, 58)}<b>${value}</b><span class="mute">${label}</span></button>`;
+  const stat = (key, k, label, value) => `<button class="tile" data-stat="${key}" style="padding:8px 2px;gap:2px;min-width:0">${pic(k, 40)}<b style="font-size:13px">${value}</b><span class="mute" style="font-size:11px">${label}</span></button>`;
   page(`${header('สุขภาพ', thDate(day, { weekday: 'long', day: 'numeric', month: 'short' }))}${trackbar(null)}
     <div class="card center"><h2 id="wt"></h2><div class="grid" style="--n:${Math.min(8, Math.ceil(2000 / ml))};gap:2px;width:100%" id="cups"></div><div class="row"><button id="wm" aria-label="ลดน้ำ ${ml} มล.">−</button><button id="wp" class="pri" aria-label="เพิ่มน้ำ ${ml} มล.">+ ${num(ml)} มล.</button></div>
-    <form class="row" id="sizef" style="width:100%"><label class="grow" style="text-align:left">กดครั้งละ (มล.)<input id="size" type="text" inputmode="numeric" autocomplete="off" value="${ml}"></label><button style="align-self:flex-end">ตั้งค่า</button></form><span class="tiny">เช่น ขวดคริสตัล 600</span></div>
-    <div class="grid">${stat('sleep', 'moon', 'การนอน', rec.sleep ? rec.sleep + ' ชม.' : '—')}${stat('steps', 'shoe', 'ก้าวเดิน', rec.steps ? num(rec.steps) : '—')}${stat('ex', 'dumbbell', 'ออกกำลังกาย', minutes + ' นาที')}${stat('mood', 'smile', 'ความรู้สึก', esc(rec.mood || '—'))}</div>
-    <button type="button" id="hk">👟 ดึงก้าวจากแอปสุขภาพ</button>
-    <button type="button" id="hkex">🏃 ดึงออกกำลังกายจากแอปสุขภาพ</button>
+    <details style="width:100%"><summary class="tiny" style="min-height:36px;display:flex;align-items:center;justify-content:center">⚙️ เปลี่ยนขนาดแก้ว</summary><form class="row" id="sizef" style="width:100%"><label class="grow" style="text-align:left">กดครั้งละ (มล.)<input id="size" type="text" inputmode="numeric" autocomplete="off" value="${ml}"></label><button style="align-self:flex-end">ตั้งค่า</button></form><span class="tiny">เช่น ขวดคริสตัล 600</span></details></div>
+    <div class="grid" style="--n:4;gap:6px">${stat('sleep', 'moon', 'การนอน', rec.sleep ? rec.sleep + ' ชม.' : '—')}${stat('steps', 'shoe', 'ก้าวเดิน', rec.steps ? num(rec.steps) : '—')}${stat('ex', 'dumbbell', 'ออกกำลัง', minutes + ' นาที')}${stat('mood', 'smile', 'ความรู้สึก', esc(rec.mood || '—'))}</div>
     <div id="edit"></div>
+    <div class="seg"><button type="button" data-htab="ex">ออกกำลังกาย</button><button type="button" data-htab="steps">ก้าวเดิน</button></div>
     <div class="card" id="exrep"><div class="between"><h2>ออกกำลังกายวันนี้</h2><b class="acc">${num(burned[6])} kcal</b></div>
-      ${actRows(moves) || `<div class="col center" style="gap:4px">${pic('dumbbell', 72)}<span class="mute">วันนี้ยังไม่ได้ออก ไปขยับกันหน่อย</span></div>`}
+      ${actRows(moves) || '<span class="mute center">วันนี้ยังไม่ได้ออก ไปขยับกันหน่อย</span>'}
       ${moves.length ? `<div class="between" style="border-top:1.5px solid var(--line);padding-top:8px"><span>รวม ${num(minutes)} นาที</span><b>${num(burned[6])} kcal</b></div>` : ''}
-      <button type="button" id="exadd">+ บันทึกออกกำลังกาย</button>
+      <div class="grid" style="gap:8px"><button type="button" id="exadd">+ บันทึกเอง</button><button type="button" id="hkex">📲 ดึงจากสุขภาพ</button></div>
       <b>7 วัน · รวม ${num(burned.reduce((a, x) => a + x, 0))} kcal</b>
       <div class="grid" style="--n:7;align-items:end;height:112px">${week.map((d, i) => `<button type="button" data-bar="${i}" aria-pressed="false" aria-label="${thDate(d)} เบิร์น ${num(burned[i])} kcal" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;height:112px;min-height:0;min-width:0;padding:0;border:0;border-radius:12px;background:none;box-shadow:none;color:inherit;font-weight:inherit"><span class="tiny">${burned[i] ? num(burned[i]) : ''}</span><span style="display:block;width:100%;height:${Math.round((burned[i] / maxBurn) * 66) + 4}px;border-radius:10px;background:var(--acc)"></span><span class="tiny">${at(d).getDate()}</span></button>`).join('')}</div>
       <span class="tiny center">แตะแท่งเพื่อดูวันนั้น</span>
@@ -326,7 +326,15 @@ async function renderHealth() {
       <span class="tiny">kcal เป็นค่าประมาณจากเวลาและน้ำหนักของคุณ</span></div>
     <div class="card" id="steprep"><div class="between"><h2>ก้าว 7 วัน</h2><b class="acc">รวม ${num(steps.reduce((a, x) => a + x, 0))} ก้าว</b></div><div class="grid" style="--n:7;align-items:end;height:112px">${week.map((d, i) => `<button type="button" data-step="${i}" aria-pressed="false" aria-label="${thDate(d)} ${num(steps[i])} ก้าว" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;height:112px;min-height:0;min-width:0;padding:0;border:0;border-radius:12px;background:none;box-shadow:none;color:inherit;font-weight:inherit"><span class="tiny">${steps[i] >= 1000 ? (Math.floor(steps[i] / 100) / 10) + 'k' : steps[i] || ''}</span><span style="display:block;width:100%;height:${Math.round((steps[i] / max) * 66) + 4}px;border-radius:10px;background:var(--acc)"></span><span class="tiny">${at(d).getDate()}</span></button>`).join('')}</div>
       <span class="tiny center">${steps.some(Boolean) ? 'แตะแท่งเพื่อดูวันนั้น' : 'ยังไม่มีข้อมูลก้าว กด “ดึงก้าวจากแอปสุขภาพ” แล้วเลือกดึงย้อนหลัง 7 วัน'}</span>
-      <div id="stepday" class="col" aria-live="polite"></div></div>`);
+      <div id="stepday" class="col" aria-live="polite"></div>
+      <button type="button" id="hk">📲 ดึงก้าวจากแอปสุขภาพ</button></div>`);
+  const showTab = () => {
+    $$('[data-htab]').forEach((b) => b.classList.toggle('on', b.dataset.htab === healthTab));
+    $('#exrep').style.display = healthTab === 'ex' ? '' : 'none';
+    $('#steprep').style.display = healthTab === 'steps' ? '' : 'none';
+  };
+  on('[data-htab]', (el) => { healthTab = el.dataset.htab; $('#edit').innerHTML = ''; showTab(); });
+  showTab();
   const drawWater = () => { $('#wt').textContent = `น้ำ ${num(cups * ml)} / 2,000 มล.`; $('#cups').innerHTML = Array.from({ length: Math.ceil(2000 / ml) }, (_, i) => `<div class="center col">${pic(i < cups ? 'water' : 'glass0', 34)}</div>`).join(''); };
   const setWater = async (n) => { cups = Math.max(0, Math.min(30, n)); drawWater(); await q(db.from('water_logs').upsert({ user_id: S.user.id, day, glasses: cups })); };
   drawWater();
