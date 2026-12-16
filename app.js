@@ -336,6 +336,7 @@ async function renderHome() {
     <div class="card"><div id="big" class="col"></div><div class="dots">${[0, 1].map((i) => `<button class="plain" data-pg="${i}" aria-label="หน้า ${i + 1}" style="width:44px"><i></i></button>`).join('')}</div></div>
     <div class="card" id="todaylog" role="button" tabindex="0" style="cursor:pointer"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal ›</span></div>
     ${foods.map((x) => `<div class="row">${logPic(x.name, 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div>${times[x.id] ? `<div class="tiny">${esc(times[x.id])} น.</div>` : ''}</div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
+    <button type="button" id="otherdays">📅 ดูที่กินวันอื่น</button>
     <form class="card" id="wf"><div class="between"><h2>น้ำหนักวันนี้ (กก.)</h2><span class="tiny">${weightNote()}</span></div>
     <div class="row"><input id="kg" type="text" inputmode="decimal" autocomplete="off" aria-label="น้ำหนักวันนี้" placeholder="${esc(S.body.weight)}" value="${weights[day] ?? ''}" style="text-align:center;font-weight:600"><button class="pri" style="flex-shrink:0">บันทึก</button></div>
     <button type="button" class="link" data-back="progress">ดูกราฟความก้าวหน้า</button>
@@ -344,6 +345,7 @@ async function renderHome() {
     <div class="grid"><button class="pri" id="add">${ui('log')} บันทึก</button><button id="lib">${ui('book')} คลังอาหาร</button></div>`);
   timer = setInterval(tickIf, 1000);
   $('#todaylog').onclick = () => { S.day = today(); go('diary'); };
+  $('#otherdays').onclick = () => { S.day = addDays(today(), -1); go('diary'); };
   $('#todaylog').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } };
   draw();
   on('[data-pg]', (el) => $('#big').scrollTo({ left: Number(el.dataset.pg) * pageWidth(), behavior: 'smooth' }));
@@ -366,7 +368,7 @@ async function renderHome() {
 async function renderDiary() {
   const v = newView();
   const day = S.day, start = monday(day);
-  const [rows, times] = await Promise.all([q(mine('food_logs').gte('day', start).lte('day', addDays(start, 6)).order('id')), logTimes(day)]);
+  const [rows, times, savedPF] = await Promise.all([q(mine('food_logs').gte('day', start).lte('day', addDays(start, 6)).order('id')), logTimes(day), kvGet('logpf:' + day.slice(0, 7), {}).catch(() => ({}))]);
   if (v !== S.view) return;
   const goal = target(S.body);
   const sum = (list) => list.reduce((a, x) => a + x.kcal, 0);
@@ -380,10 +382,19 @@ async function renderDiary() {
       const part = Math.min(1, sum(rows.filter((x) => x.day === d)) / goal);
       return `<button class="plain col center" data-day="${d}" style="gap:2px;border-radius:18px;${d === day ? 'background:var(--soft)' : ''}" aria-label="${thDate(d)}"><svg width="38" height="38" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" fill="var(--card)" style="stroke:var(--line)" stroke-width="5"/><circle cx="20" cy="20" r="16" fill="none" style="stroke:var(--acc)" stroke-width="5" stroke-dasharray="${part * 101} 101" transform="rotate(-90 20 20)"/><text x="20" y="25" text-anchor="middle" font-size="13" style="fill:var(--ink)">${w}</text></svg><b>${at(d).getDate()}</b></button>`;
     }).join('')}</div>
+    <label>เลือกดูวันอื่น<input type="date" id="jump" value="${day}" max="${today()}"></label>
+    ${day === today() ? '' : '<button type="button" id="gotoday">กลับมาวันนี้</button>'}
     <div class="between"><h2>ที่กินไป</h2><span class="acc">${num(sum(list))} / ${num(goal)}</span></div>
+    ${(() => {
+      const known = list.map((x) => macrosOfLog(x, savedPF)).filter(Boolean);
+      const total = (key) => num(Math.round(known.reduce((a, m) => a + m[key], 0)));
+      return known.length ? `<div class="grid" style="--n:3;gap:6px">${[['🥩', 'โปรตีน', 'p'], ['🍞', 'คาร์บ', 'c'], ['🧀', 'ไขมัน', 'f']].map(([i, t, k]) => `<div class="card center" style="padding:8px 2px;gap:0"><b>${i} ${total(k)} ก.</b><span class="tiny">${t}</span></div>`).join('')}</div>${known.length < list.length ? `<span class="tiny center">นับเฉพาะ ${known.length} จาก ${list.length} รายการที่มีข้อมูล</span>` : ''}` : '';
+    })()}
     <button class="pri" id="addfood">+ บันทึกอาหาร</button>
     <div class="card">${sorted.map((x) => `<div class="row" style="font-size:14px">${logPic(x.name, 40)}<button class="plain row grow" data-edit="${x.id}" aria-label="แก้ ${esc(x.name)}" style="padding:0;min-width:0;text-align:left;font-size:14px;justify-content:flex-start;border-radius:0"><span class="grow" style="text-align:left">${esc(x.name)}${times[x.id] ? `<span class="tiny" style="display:block">${esc(times[x.id])} น.</span>` : ''}</span><span class="mute">${num(x.kcal)}</span><span class="acc" aria-hidden="true">›</span></button><button class="plain" data-del="${x.id}" aria-label="ลบ ${esc(x.name)}" style="width:44px;min-height:44px;padding:0;display:grid;place-items:center;color:var(--acc);flex-shrink:0">${TRASH}</button></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>`);
   on('[data-day]', (el) => { S.day = el.dataset.day; renderDiary(); });
+  $('#jump').onchange = (e) => { const d = e.target.value; if (!d || d > today()) { e.target.value = day; return; } S.day = d; renderDiary(); };
+  if ($('#gotoday')) $('#gotoday').onclick = () => { S.day = today(); renderDiary(); };
   $('#prev').onclick = () => { S.day = addDays(day, -7); renderDiary(); };
   $('#next').onclick = () => { S.day = addDays(day, 7); renderDiary(); };
   on('[data-del]', (el) => deleteLog(list.find((x) => String(x.id) === el.dataset.del)));
