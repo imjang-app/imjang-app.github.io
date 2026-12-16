@@ -686,7 +686,7 @@ const SCREENS = {
   fasting: () => renderFasting(), period: () => renderPeriod(), bowel: () => renderBowel(), body: () => renderBody(), refs: () => renderRefs(),
   progress: () => renderProgress(), goals: () => renderGoals(), recipes: () => renderRecipes(), remind: () => renderRemind(),
 };
-const NAV = [['diary', 'log', 'บันทึก'], ['library', 'book', 'คลังอาหาร'], ['home', 'home', 'หน้าหลัก'], ['plan', 'cal', 'วางแผน'], ['health', 'heart', 'สุขภาพ']];
+const NAV = [['library', 'book', 'คลังอาหาร'], ['diary', 'log', 'บันทึก'], ['home', 'home', 'หน้าหลัก'], ['health', 'heart', 'สุขภาพ'], ['plan', 'cal', 'วางแผน']];
 const UNDER_HEALTH = ['progress', 'workout', 'exercise', 'fasting', 'period', 'bowel', 'body'];
 function drawNav() {
   const cur = UNDER_HEALTH.includes(S.tab) ? 'health' : S.tab === 'recipes' ? 'library' : S.tab;
