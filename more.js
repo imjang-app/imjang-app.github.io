@@ -299,7 +299,9 @@ async function renderHealth() {
       <span class="tiny center">แตะแท่งเพื่อดูวันนั้น</span>
       <div id="exday" class="col" aria-live="polite"></div>
       <span class="tiny">kcal เป็นค่าประมาณจากเวลาและน้ำหนักของคุณ</span></div>
-    <div class="card"><h2>ก้าว 7 วัน</h2><div class="grid" style="--n:7;align-items:end;height:96px">${week.map((d, i) => `<div class="col center" style="gap:2px;justify-content:flex-end;height:96px"><div style="width:100%;height:${Math.round((steps[i] / max) * 72) + 4}px;border-radius:10px;background:var(--acc)" title="${steps[i]}"></div><span class="tiny">${at(d).getDate()}</span></div>`).join('')}</div></div>`);
+    <div class="card" id="steprep"><div class="between"><h2>ก้าว 7 วัน</h2><b class="acc">รวม ${num(steps.reduce((a, x) => a + x, 0))} ก้าว</b></div><div class="grid" style="--n:7;align-items:end;height:112px">${week.map((d, i) => `<button type="button" data-step="${i}" aria-pressed="false" aria-label="${thDate(d)} ${num(steps[i])} ก้าว" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;height:112px;min-height:0;min-width:0;padding:0;border:0;border-radius:12px;background:none;box-shadow:none;color:inherit;font-weight:inherit"><span class="tiny">${steps[i] >= 1000 ? (Math.floor(steps[i] / 100) / 10) + 'k' : steps[i] || ''}</span><span style="display:block;width:100%;height:${Math.round((steps[i] / max) * 66) + 4}px;border-radius:10px;background:var(--acc)"></span><span class="tiny">${at(d).getDate()}</span></button>`).join('')}</div>
+      <span class="tiny center">${steps.some(Boolean) ? 'แตะแท่งเพื่อดูวันนั้น' : 'ยังไม่มีข้อมูลก้าว กด “ดึงก้าวจากแอปสุขภาพ” แล้วเลือกดึงย้อนหลัง 7 วัน'}</span>
+      <div id="stepday" class="col" aria-live="polite"></div></div>`);
   const drawWater = () => { $('#wt').textContent = `น้ำ ${num(cups * ml)} / 2,000 มล.`; $('#cups').innerHTML = Array.from({ length: Math.ceil(2000 / ml) }, (_, i) => `<div class="center col">${pic(i < cups ? 'water' : 'glass0', 34)}</div>`).join(''); };
   const setWater = async (n) => { cups = Math.max(0, Math.min(30, n)); drawWater(); await q(db.from('water_logs').upsert({ user_id: S.user.id, day, glasses: cups })); };
   drawWater();
@@ -323,6 +325,14 @@ async function renderHealth() {
     $$('[data-bar]').forEach((b) => { const sel = !close && b === el; b.setAttribute('aria-pressed', sel); b.style.background = sel ? 'var(--soft)' : 'none'; });
     box.dataset.day = close ? '' : d;
     box.innerHTML = close ? '' : `<div class="col" style="border-top:1.5px solid var(--line);padding-top:10px"><b>${thDate(d, { weekday: 'long', day: 'numeric', month: 'short' })}</b>${rows.length ? `${actRows(rows)}<div class="between"><span>รวม ${num(rows.reduce((a, x) => a + x.minutes, 0))} นาที</span><b class="acc">เบิร์น ${num(rows.reduce((a, x) => a + x.kcal, 0))} kcal</b></div>` : '<span class="mute">วันนั้นไม่ได้บันทึกออกกำลังกาย</span>'}</div>`;
+    if (!close) box.scrollIntoView({ block: 'nearest' });
+  });
+  on('[data-step]', (el) => {
+    const i = el.dataset.step, d = week[i], box = $('#stepday');
+    const close = box.dataset.day === d;
+    $$('[data-step]').forEach((b) => { const sel = !close && b === el; b.setAttribute('aria-pressed', sel); b.style.background = sel ? 'var(--soft)' : 'none'; });
+    box.dataset.day = close ? '' : d;
+    box.innerHTML = close ? '' : `<div class="between" style="border-top:1.5px solid var(--line);padding-top:10px;gap:10px">${pic('shoe', 52)}<b class="grow" style="text-align:left">${thDate(d, { weekday: 'long', day: 'numeric', month: 'short' })}</b><b class="acc">${steps[i] ? num(steps[i]) + ' ก้าว' : 'ไม่มีข้อมูล'}</b></div>`;
     if (!close) box.scrollIntoView({ block: 'nearest' });
   });
   $('#exadd').onclick = () => { S.day = day; go('exercise'); };
