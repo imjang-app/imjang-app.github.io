@@ -284,7 +284,8 @@ function renderLabelForm(meal, code, back, old = null) {
     const btn = $('#lf .pri');
     btn.disabled = true;
     try {
-      const row = old
+      // ค่าที่มาจากเว็บยังไม่มีแถวในตาราง (ไม่มี user_id) แก้ครั้งแรกจึงเป็นการเพิ่ม
+      const row = old?.user_id
         ? await q(db.from('barcodes').update(p).eq('code', code).select().single())
         : await q(db.from('barcodes').insert(p).select().single());
       renderProduct(meal, row, back);
@@ -303,7 +304,7 @@ function renderProduct(meal, p, back) {
   let qty = 1;
   const all = Number(p.servings) || 1;
   const fmt = (x) => num(Math.round(x * qty * 10) / 10);
-  const canEdit = p.user_id && (p.user_id === S.user.id || S.me.is_owner);
+  const canEdit = !p.user_id || p.user_id === S.user.id || S.me.is_owner; // ไม่มี user_id = ค่าจากเว็บ ใครก็แก้ได้
   page(`<button class="link" id="back">‹ สแกนใหม่</button>
     <div class="card center">${safeImage(p.image) ? `<div>${foodPic({ prod: p }, 120)}</div>` : ''}<h2>${esc(p.name)}</h2><span class="mute">หนึ่งครั้ง = ${esc(p.serving)}</span><span class="big" id="k"></span></div>
     <div class="card" id="nut"></div>
