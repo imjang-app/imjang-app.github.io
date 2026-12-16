@@ -78,9 +78,10 @@ const INGREDIENTS = {
   ],
 };
 
-function renderBuild(name, done, back) {
+// start = วัตถุดิบของครั้งก่อน เมื่อทำเมนูเดิมอีกครั้งแบบปรับสัดส่วน
+function renderBuild(name, done, back, start = []) {
   const all = Object.values(INGREDIENTS).flat();
-  const rows = [];
+  const rows = start.map((r) => ({ ...r }));
   let image = null;
   const unitsOf = (x) => (x[4][0]?.[0] === 'kcal' ? x[4] : [...x[4], ['กรัม', 1]]);
   page(`<button class="link" id="back">‹ กลับ</button><h1>สร้างเมนูเอง</h1>
@@ -97,12 +98,29 @@ function renderBuild(name, done, back) {
     <button class="pri" id="bsave">บันทึกเมนูนี้</button>
     <span class="mute">ค่าประมาณจากวัตถุดิบทั่วไป อาจต่างจากของจริง · อย่าลืมน้ำมันที่ใช้ผัดหรือทอด</span>`);
   newView();
+  let editing = null;
   const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
   const draw = () => {
     $('#bk').textContent = num(Math.round(sum('kcal'))) + ' kcal';
     $('#bm').textContent = `โปรตีน ${num(Math.round(sum('p')))} g · ไขมัน ${num(Math.round(sum('f')))} g`;
-    $('#rows').innerHTML = rows.map((r, i) => `<div class="row"><span class="grow">${esc(r.label)}</span><span class="mute">${num(Math.round(r.kcal))} kcal</span><button type="button" class="link" data-rm="${i}" aria-label="ลบ ${esc(r.label)}">✕</button></div>`).join('') || '<span class="mute">ยังไม่มี เลือกวัตถุดิบด้านล่างแล้วกด + ใส่ในเมนู</span>';
+    $('#rows').innerHTML = rows.map((r, i) => `<div class="row"><button type="button" class="plain grow" data-fix="${i}" aria-label="แก้ ${esc(r.label)}" style="text-align:left;justify-content:flex-start;padding:0;min-width:0;border-radius:0;text-decoration:underline">${esc(r.label)}</button><span class="mute">${num(Math.round(r.kcal))} kcal</span><button type="button" class="link" data-rm="${i}" aria-label="ลบ ${esc(r.label)}">✕</button></div>`).join('') || '<span class="mute">ยังไม่มี เลือกวัตถุดิบด้านล่างแล้วกด + ใส่ในเมนู</span>';
     on('[data-rm]', (el) => { rows.splice(Number(el.dataset.rm), 1); draw(); });
+    // แตะชื่อวัตถุดิบ = ดึงกลับมาที่ช่องกรอกเพื่อแก้จำนวน
+    on('[data-fix]', (el) => {
+      const i = Number(el.dataset.fix), r = rows[i];
+      const at = all.findIndex((x) => x[0] === r.ing);
+      if (at < 0) return;
+      if (editing) rows.push(editing);
+      editing = rows.splice(i, 1)[0];
+      $('#ing').value = at;
+      setUnits();
+      $('#unit').value = Math.max(0, unitsOf(all[at]).findIndex((u) => u[0] === r.unit));
+      $('#amt').value = r.n;
+      draw();
+      $('#af').scrollIntoView({ block: 'center' });
+      $('#amt').focus();
+      toast('แก้จำนวน แล้วกด + ใส่ในเมนู');
+    });
   };
   const setUnits = () => {
     const units = unitsOf(all[$('#ing').value]);
@@ -118,7 +136,8 @@ function renderBuild(name, done, back) {
     const n = Number($('#amt').value.trim().replace(',', '.'));
     if (!(n > 0 && n <= 5000)) return toast('กรอกจำนวนเป็นตัวเลขมากกว่า 0');
     const k = (n * u[1]) / 100;
-    rows.push({ label: u[0] === 'kcal' ? 'อย่างอื่น' : `${x[0]} ${n} ${u[0]}`, kcal: x[1] * k, p: x[2] * k, f: x[3] * k });
+    rows.push({ label: u[0] === 'kcal' ? 'อย่างอื่น' : `${x[0]} ${n} ${u[0]}`, kcal: x[1] * k, p: x[2] * k, f: x[3] * k, ing: x[0], unit: u[0], n });
+    editing = null;
     draw();
   };
   $('#back').onclick = back;
@@ -135,6 +154,7 @@ function renderBuild(name, done, back) {
     // ชื่อห้ามมี + หรือ (×...) เพราะใช้คั่นท็อปปิ้งกับจำนวนในรายการที่บันทึก
     let n = $('#bn').value.replace(/[+×]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!n) return toast('ตั้งชื่อเมนูก่อน');
+    if (editing) return toast('กด + ใส่ในเมนู ให้วัตถุดิบที่กำลังแก้ก่อน');
     if (!rows.length) return toast('ใส่วัตถุดิบอย่างน้อย 1 อย่าง');
     const kcal = Math.round(sum('kcal'));
     if (kcal > 5000) return toast('เกิน 5,000 kcal ลองเช็กจำนวนอีกที');
@@ -145,6 +165,7 @@ function renderBuild(name, done, back) {
       const row = await q(db.from('foods').insert({ name: n, kcal }).select().single());
       S.own.push(row);
       if (image) await savePic(row, image).catch(() => toast('เก็บรูปไม่สำเร็จ แต่เมนูบันทึกแล้ว'));
+      await kvSet('ing:' + row.id, rows).catch(() => {}); // ไว้ปรับสัดส่วนครั้งหน้า
       await markAdded(n);
       S.myPF = { ...(await kvGet('myfoods', {})), [n]: [Math.round(sum('p')), Math.round(sum('f')), kcal] };
       await kvSet('myfoods', S.myPF);

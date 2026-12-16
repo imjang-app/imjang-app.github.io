@@ -449,10 +449,18 @@ function renderChosen(meal, food) {
     <div class="row"><span class="grow">หรือปรับเอง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
     ${whenFields(meal)}
     <button class="pri" id="save">บันทึก</button>
+    ${mineRow ? '<button type="button" id="again">ครั้งนี้ใส่ไม่เท่าเดิม ปรับวัตถุดิบ</button>' : ''}
     ${mineRow ? `<button type="button" id="rmfood" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบเมนูนี้ออกจากคลัง</button>` : ''}`);
   newView();
   bindWhen();
   if ($('#rmfood')) $('#rmfood').onclick = () => deleteOwnFood(food.n);
+  if ($('#again')) $('#again').onclick = async () => {
+    const view = S.view;
+    const last = await kvGet('ing:' + mineRow.id, []);
+    if (view !== S.view) return;
+    renderBuild(food.n, (f) => renderChosen(meal, f), () => renderChosen(meal, food), last);
+    if (!last.length) toast('เมนูนี้สร้างไว้ก่อนที่แอปจะจำวัตถุดิบ ใส่ใหม่รอบนี้ครั้งเดียว');
+  };
   if ($('#fphoto')) $('#fphoto').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
