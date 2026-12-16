@@ -373,8 +373,10 @@ function renderProduct(meal, p, back) {
     ${whenFields(meal)}
     <button class="pri" id="save">กินแล้ว บันทึกเลย</button>
     <button id="keep">ยังไม่ได้กิน เก็บเข้าคลังไว้ก่อน</button>
-    ${canEdit ? '<button class="link" id="edit">แก้ค่า หรือใส่รูป</button>' : ''}`);
+    ${canEdit ? '<button class="link" id="edit">แก้ค่า หรือใส่รูป</button>' : ''}
+    ${S.own.some((x) => x.name === p.name) ? `<button type="button" id="rmfood" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบเมนูนี้ออกจากคลัง</button>` : ''}`);
   newView();
+  if ($('#rmfood')) $('#rmfood').onclick = () => deleteOwnFood(p.name);
   const draw = () => {
     $('#k').textContent = num(Math.round(p.kcal * qty)) + ' kcal';
     $('#q').textContent = qty;

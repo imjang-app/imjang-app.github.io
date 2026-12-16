@@ -331,6 +331,18 @@ async function deleteLog(row) {
   toast('ลบแล้ว');
   renderDiary();
 }
+async function deleteOwnFood(name) {
+  if (!confirm(`ลบเมนู "${name}" ออกจากคลังไหม\nรายการที่เคยบันทึกว่ากินไปแล้วจะยังอยู่`)) return;
+  try {
+    for (const row of S.own.filter((x) => x.name === name)) {
+      await q(db.from('foods').delete().eq('id', row.id));
+      S.own = S.own.filter((x) => x.id !== row.id);
+    }
+  } catch { return toast('ลบไม่สำเร็จ ลองใหม่อีกครั้ง'); }
+  S.tab = 'library';
+  go('library');
+  toast('ลบออกจากคลังแล้ว');
+}
 // เวลาที่กินของแต่ละรายการ เก็บใน kv แยกรายเดือน { id: 'HH:MM' }
 const logTimes = (day) => kvGet('logtimes:' + day.slice(0, 7), {});
 async function setTime(row, time) {
@@ -436,9 +448,11 @@ function renderChosen(meal, food) {
     <span class="mute">กินไปเท่าไร</span>${portionButtons()}
     <div class="row"><span class="grow">หรือปรับเอง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
     ${whenFields(meal)}
-    <button class="pri" id="save">บันทึก</button>`);
+    <button class="pri" id="save">บันทึก</button>
+    ${mineRow ? `<button type="button" id="rmfood" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบเมนูนี้ออกจากคลัง</button>` : ''}`);
   newView();
   bindWhen();
+  if ($('#rmfood')) $('#rmfood').onclick = () => deleteOwnFood(food.n);
   if ($('#fphoto')) $('#fphoto').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
