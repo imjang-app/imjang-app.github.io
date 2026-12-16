@@ -81,9 +81,12 @@ const INGREDIENTS = {
 function renderBuild(name, done, back) {
   const all = Object.values(INGREDIENTS).flat();
   const rows = [];
+  let image = null;
   const unitsOf = (x) => (x[4][0]?.[0] === 'kcal' ? x[4] : [...x[4], ['กรัม', 1]]);
   page(`<button class="link" id="back">‹ กลับ</button><h1>สร้างเมนูเอง</h1>
     <label>ชื่อเมนู<input id="bn" maxlength="80" placeholder="เช่น ข้าวราดแกง" value="${esc(name)}"></label>
+    <div class="col center" id="bpic"></div>
+    <label id="bpick" style="display:flex;flex-direction:row;align-items:center;justify-content:center;min-height:48px;padding:0 14px;border-radius:22px;border:2px solid var(--line);background:var(--card);cursor:pointer">ถ่ายรูป / แนบรูปเมนู (ไม่ใส่ก็ได้)<input id="bphoto" type="file" accept="image/*" hidden></label>
     <div class="card center"><span class="big" id="bk"></span><span class="mute" id="bm"></span></div>
     <div class="card"><h2>ใส่อะไรบ้าง</h2><div id="rows" class="col"></div></div>
     <form class="card" id="af"><h2>เพิ่มวัตถุดิบ</h2>
@@ -119,6 +122,15 @@ function renderBuild(name, done, back) {
     draw();
   };
   $('#back').onclick = back;
+  const showPic = () => {
+    $('#bpic').innerHTML = image ? `${foodPic({ prod: { image } }, 140)}<button type="button" class="link" id="bnopic">เอารูปออก</button>` : '';
+    if ($('#bnopic')) $('#bnopic').onclick = () => { image = null; $('#bphoto').value = ''; showPic(); };
+  };
+  $('#bphoto').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { image = await smallPhoto(file); showPic(); } catch { toast('ใช้รูปนี้ไม่ได้ ลองรูปอื่น'); }
+  };
   $('#bsave').onclick = async () => {
     // ชื่อห้ามมี + หรือ (×...) เพราะใช้คั่นท็อปปิ้งกับจำนวนในรายการที่บันทึก
     const n = $('#bn').value.replace(/[+×]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -132,6 +144,7 @@ function renderBuild(name, done, back) {
     try {
       const row = await q(db.from('foods').insert({ name: n, kcal }).select().single());
       S.own.push(row);
+      if (image) await savePic(row, image).catch(() => toast('เก็บรูปไม่สำเร็จ แต่เมนูบันทึกแล้ว'));
       await markAdded(n);
       S.myPF = { ...(await kvGet('myfoods', {})), [n]: [Math.round(sum('p')), Math.round(sum('f')), kcal] };
       await kvSet('myfoods', S.myPF);

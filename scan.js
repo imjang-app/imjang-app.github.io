@@ -18,16 +18,39 @@ const newReader = (id) => new Html5Qrcode(id, {
 
 // รูปสินค้า: รับเฉพาะรูปที่ถ่ายในแอป (ย่อแล้ว) หรือรูปจาก Open Food Facts
 const safeImage = (s) => (typeof s === 'string' && (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s) || /^https:\/\/images\.openfoodfacts\.org\/[^\s"'<>]+$/.test(s)) ? s : null);
-const foodPic = (f, size) => (safeImage(f.prod?.image)
-  ? `<img src="${esc(f.prod.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:${size}px;height:${size}px;object-fit:cover;border-radius:${Math.round(size / 4)}px;background:#fff;flex-shrink:0">`
+const photoOf = (f) => safeImage(f.prod?.image) || safeImage(S.pics?.[f.n]);
+const foodPic = (f, size) => (photoOf(f)
+  ? `<img src="${esc(photoOf(f))}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:${size}px;height:${size}px;object-fit:cover;border-radius:${Math.round(size / 4)}px;background:#fff;flex-shrink:0">`
   : icon(f, size));
-async function shrinkPhoto(file) {
+// รูปของรายการที่บันทึกไว้ (ชื่ออาจมีท็อปปิ้งหรือจำนวนต่อท้าย)
+function logPic(name, size) {
+  const base = name.replace(/ \(×[\d.]+\)$/, '').split(' + ')[0];
+  const f = allFoods().find((x) => x.n === base);
+  return f && photoOf(f) ? foodPic(f, size) : icon(foodByName(name), size);
+}
+// รูปเมนูของฉัน เก็บใน kv ทีละรูป (kv รับค่าได้ไม่เกิน ~30KB)
+async function loadPics() {
+  const found = await Promise.all(S.own.map(async (x) => [x.name, await kvGet('pic:' + x.id, null)]));
+  S.pics = { ...Object.fromEntries(found.filter((x) => x[1])), ...S.pics };
+}
+async function savePic(row, image) {
+  await kvSet('pic:' + row.id, image);
+  S.pics = { ...S.pics, [row.name]: image };
+}
+async function smallPhoto(file) {
+  for (const [max, quality] of [[400, 0.7], [320, 0.6], [240, 0.55], [180, 0.5]]) {
+    const data = await shrinkPhoto(file, max, quality);
+    if (data.length < 28000) return data;
+  }
+  throw new Error('too big');
+}
+async function shrinkPhoto(file, max = 400, quality = 0.7) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const k = Math.min(1, 400 / Math.max(img.naturalWidth, img.naturalHeight));
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas');
     c.width = Math.round(img.naturalWidth * k);
     c.height = Math.round(img.naturalHeight * k);
@@ -35,7 +58,7 @@ async function shrinkPhoto(file) {
     x.fillStyle = '#fff';
     x.fillRect(0, 0, c.width, c.height);
     x.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', 0.7);
+    return c.toDataURL('image/jpeg', quality);
   } finally { URL.revokeObjectURL(url); }
 }
 

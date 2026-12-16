@@ -261,7 +261,7 @@ async function renderHome() {
   page(`${header('วันนี้', thDate(day) + ' · ' + esc(S.me.username))}
     <div class="card"><div id="big" class="col"></div><div class="dots">${[0, 1].map((i) => `<button class="plain" data-pg="${i}" aria-label="หน้า ${i + 1}" style="width:44px"><i></i></button>`).join('')}</div></div>
     <div class="card" id="todaylog" role="button" tabindex="0" style="cursor:pointer"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal ›</span></div>
-    ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div>${times[x.id] ? `<div class="tiny">${esc(times[x.id])} น.</div>` : ''}</div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
+    ${foods.map((x) => `<div class="row">${logPic(x.name, 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div>${times[x.id] ? `<div class="tiny">${esc(times[x.id])} น.</div>` : ''}</div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
     <form class="card" id="wf"><div class="between"><h2>น้ำหนักวันนี้ (กก.)</h2><span class="tiny">${weightNote()}</span></div>
     <div class="row"><input id="kg" type="text" inputmode="decimal" autocomplete="off" aria-label="น้ำหนักวันนี้" placeholder="${esc(S.body.weight)}" value="${weights[day] ?? ''}" style="text-align:center;font-weight:600"><button class="pri" style="flex-shrink:0">บันทึก</button></div>
     <button type="button" class="link" data-back="progress">ดูกราฟความก้าวหน้า</button>
@@ -308,7 +308,7 @@ async function renderDiary() {
     }).join('')}</div>
     <div class="between"><h2>ที่กินไป</h2><span class="acc">${num(sum(list))} / ${num(goal)}</span></div>
     <button class="pri" id="addfood">+ บันทึกอาหาร</button>
-    <div class="card">${sorted.map((x) => `<div class="row" style="font-size:14px">${icon(foodByName(x.name), 40)}<button class="plain row grow" data-edit="${x.id}" aria-label="แก้ ${esc(x.name)}" style="padding:0;min-width:0;text-align:left;font-size:14px;justify-content:flex-start;border-radius:0"><span class="grow" style="text-align:left">${esc(x.name)}${times[x.id] ? `<span class="tiny" style="display:block">${esc(times[x.id])} น.</span>` : ''}</span><span class="mute">${num(x.kcal)}</span><span class="acc" aria-hidden="true">›</span></button><button class="link" data-del="${x.id}" aria-label="ลบ ${esc(x.name)}">✕</button></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>`);
+    <div class="card">${sorted.map((x) => `<div class="row" style="font-size:14px">${logPic(x.name, 40)}<button class="plain row grow" data-edit="${x.id}" aria-label="แก้ ${esc(x.name)}" style="padding:0;min-width:0;text-align:left;font-size:14px;justify-content:flex-start;border-radius:0"><span class="grow" style="text-align:left">${esc(x.name)}${times[x.id] ? `<span class="tiny" style="display:block">${esc(times[x.id])} น.</span>` : ''}</span><span class="mute">${num(x.kcal)}</span><span class="acc" aria-hidden="true">›</span></button><button class="link" data-del="${x.id}" aria-label="ลบ ${esc(x.name)}">✕</button></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>`);
   on('[data-day]', (el) => { S.day = el.dataset.day; renderDiary(); });
   $('#prev').onclick = () => { S.day = addDays(day, -7); renderDiary(); };
   $('#next').onclick = () => { S.day = addDays(day, 7); renderDiary(); };
@@ -411,9 +411,10 @@ function renderChosen(meal, food) {
   const tops = CATS[food.c] === 'ของว่าง' ? [] : drink ? DRINK_TOPPINGS : TOPPINGS;
   const count = tops.map(() => 0);
   let qty = 1;
+  const mineRow = S.own.find((x) => x.name === food.n);
   const total = () => Math.round((food.k + tops.reduce((a, t, i) => a + t[1] * count[i], 0)) * qty);
   page(`<button class="link" id="back">‹ เลือกใหม่</button>
-    <div class="card center"><div>${icon(food, 72)}</div><h2>${esc(food.n)}</h2><span class="big" id="k"></span></div>
+    <div class="card center"><div id="fpic">${foodPic(food, photoOf(food) ? 140 : 72)}</div><h2>${esc(food.n)}</h2><span class="big" id="k"></span>${mineRow ? `<label class="link" style="cursor:pointer">${photoOf(food) ? 'เปลี่ยนรูปเมนู' : 'ถ่ายรูป / แนบรูปเมนู'}<input id="fphoto" type="file" accept="image/*" hidden></label>` : ''}</div>
     ${tops.length ? `<span class="mute">ท็อปปิ้ง (แตะซ้ำได้ 2)</span><div class="grid" style="--n:3">${tops.map((t, i) => `<button class="tile" data-t="${i}"></button>`).join('')}</div>` : ''}
     <span class="mute">กินไปเท่าไร</span>${portionButtons()}
     <div class="row"><span class="grow">หรือปรับเอง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
@@ -421,6 +422,15 @@ function renderChosen(meal, food) {
     <button class="pri" id="save">บันทึก</button>`);
   newView();
   bindWhen();
+  if ($('#fphoto')) $('#fphoto').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      await savePic(mineRow, await smallPhoto(file));
+      $('#fpic').innerHTML = foodPic(food, 140);
+      toast('ใส่รูปแล้ว');
+    } catch { toast('ใส่รูปไม่สำเร็จ ลองรูปอื่น'); }
+  };
   const draw = () => {
     $('#k').textContent = num(total()) + ' kcal';
     $('#q').textContent = qty;
@@ -649,9 +659,11 @@ async function start(user, skipIntro = false) {
   S.myPF = myPF;
   S.added = await kvGet('added', {});
   loadShared();
+  S.pics = {};
   S.diet = diet;
   S.body = body[0] || null;
   S.own = own;
+  loadPics().catch(() => {});
   S.extra = extra;
   S.look = look;
   $('#nav').hidden = true;
