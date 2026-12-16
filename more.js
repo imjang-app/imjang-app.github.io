@@ -267,13 +267,16 @@ function healthCard(kind, save, saveDays) {
 async function renderHealth() {
   const v = newView();
   const day = today(), month = day.slice(0, 7);
-  const [water, moves, now, before] = await Promise.all([q(mine('water_logs').eq('day', day)), q(mine('exercise_logs').eq('day', day)), kvGet('health:' + month, {}), kvGet('health:' + addDays(day, -7).slice(0, 7), {})]);
+  const [water, weekMoves, now, before] = await Promise.all([q(mine('water_logs').eq('day', day)), q(mine('exercise_logs').gte('day', addDays(day, -6)).lte('day', day).order('id')), kvGet('health:' + month, {}), kvGet('health:' + addDays(day, -7).slice(0, 7), {})]);
   const { ml } = await kvGet('water', { ml: 250 });
   if (v !== S.view) return;
   const rec = now[day] || {};
   let cups = water[0]?.glasses || 0;
+  const moves = weekMoves.filter((x) => x.day === day);
   const minutes = moves.reduce((a, x) => a + x.minutes, 0);
   const week = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));
+  const burned = week.map((d) => weekMoves.reduce((a, x) => a + (x.day === d ? x.kcal : 0), 0));
+  const maxBurn = Math.max(1, ...burned);
   const steps = week.map((d) => (now[d] || before[d] || {}).steps || 0);
   const max = Math.max(1, ...steps);
   const stat = (key, k, label, value) => `<button class="tile" data-stat="${key}">${pic(k, 58)}<b>${value}</b><span class="mute">${label}</span></button>`;
@@ -284,6 +287,13 @@ async function renderHealth() {
     <button type="button" id="hk">👟 ดึงก้าวจากแอปสุขภาพ</button>
     <button type="button" id="hkex">🏃 ดึงออกกำลังกายจากแอปสุขภาพ</button>
     <div id="edit"></div>
+    <div class="card" id="exrep"><div class="between"><h2>ออกกำลังกายวันนี้</h2><b class="acc">${num(burned[6])} kcal</b></div>
+      ${moves.map((x) => `<div class="row"><span class="grow" style="font-weight:600">${x.name === HK_EX ? 'ออกกำลังกาย (จากแอปสุขภาพ)' : esc(x.name)}</span><span class="mute">${num(x.minutes)} นาที</span><b>${num(x.kcal)} kcal</b></div>`).join('') || '<span class="mute">วันนี้ยังไม่ได้บันทึก</span>'}
+      ${moves.length ? `<div class="between" style="border-top:1.5px solid var(--line);padding-top:8px"><span>รวม ${num(minutes)} นาที</span><b>${num(burned[6])} kcal</b></div>` : ''}
+      <button type="button" id="exadd">+ บันทึกออกกำลังกาย</button>
+      <b>7 วัน · รวม ${num(burned.reduce((a, x) => a + x, 0))} kcal</b>
+      <div class="grid" style="--n:7;align-items:end;height:112px">${week.map((d, i) => `<div class="col center" style="gap:2px;justify-content:flex-end;height:112px"><span class="tiny">${burned[i] ? num(burned[i]) : ''}</span><div style="width:100%;height:${Math.round((burned[i] / maxBurn) * 66) + 4}px;border-radius:10px;background:var(--acc)"></div><span class="tiny">${at(d).getDate()}</span></div>`).join('')}</div>
+      <span class="tiny">kcal เป็นค่าประมาณจากเวลาและน้ำหนักของคุณ</span></div>
     <div class="card"><h2>ก้าว 7 วัน</h2><div class="grid" style="--n:7;align-items:end;height:96px">${week.map((d, i) => `<div class="col center" style="gap:2px;justify-content:flex-end;height:96px"><div style="width:100%;height:${Math.round((steps[i] / max) * 72) + 4}px;border-radius:10px;background:var(--acc)" title="${steps[i]}"></div><span class="tiny">${at(d).getDate()}</span></div>`).join('')}</div></div>`);
   const drawWater = () => { $('#wt').textContent = `น้ำ ${num(cups * ml)} / 2,000 มล.`; $('#cups').innerHTML = Array.from({ length: Math.ceil(2000 / ml) }, (_, i) => `<div class="center col">${pic(i < cups ? 'water' : 'glass0', 34)}</div>`).join(''); };
   const setWater = async (n) => { cups = Math.max(0, Math.min(30, n)); drawWater(); await q(db.from('water_logs').upsert({ user_id: S.user.id, day, glasses: cups })); };
@@ -302,6 +312,7 @@ async function renderHealth() {
   $('#wm').onclick = () => setWater(cups - 1);
   $('#wp').onclick = () => setWater(cups + 1);
   const put = async (key, value) => { now[day] = { ...rec, [key]: value }; await kvSet('health:' + month, now); renderHealth(); };
+  $('#exadd').onclick = () => { S.day = day; go('exercise'); };
   $('#hk').onclick = () => healthCard('steps', (n) => put('steps', n), async (days) => { await saveStepDays(days); renderHealth(); });
   $('#hkex').onclick = () => healthCard('ex', async (n) => { await saveHealthExercise(day, n); renderHealth(); }, async (days) => { for (const [d, n] of Object.entries(days)) await saveHealthExercise(d, n); renderHealth(); });
   on('[data-stat]', (el) => {
