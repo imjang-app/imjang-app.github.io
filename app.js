@@ -559,9 +559,16 @@ function renderAdd(meal) {
     <button id="scan">สแกนบาร์โค้ดสินค้า</button>
     <button id="ocrgo">ไม่มีบาร์โค้ด? ถ่ายฉลากโภชนาการ</button>
     <button id="build">+ สร้างเมนูเอง (ใส่วัตถุดิบ คิดแคลให้)</button>
+    ${S.me?.is_owner ? '<button id="aigo" style="background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700">✨ ถาม AI ว่ากี่แคล</button>' : ''}
     <div id="res"></div>`);
   newView();
   $('#back').onclick = renderDiary;
+  if ($('#aigo')) $('#aigo').onclick = () => {
+    const text = $('#s').value.trim();
+    if (text) return askAi(text, meal, () => renderAdd(meal));
+    $('#s').focus();
+    toast('พิมพ์ชื่ออาหารก่อน แล้วกดถาม AI');
+  };
   $('#scan').onclick = () => renderScan(meal, () => renderAdd(meal));
   $('#ocrgo').onclick = () => renderLabelFood(meal, () => renderAdd(meal));
   $('#build').onclick = () => renderBuild($('#s').value.trim(), (f) => renderChosen(meal, f), () => renderAdd(meal));
