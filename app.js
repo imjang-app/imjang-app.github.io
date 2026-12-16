@@ -205,7 +205,7 @@ async function renderHome() {
   // น้ำหนักรายวันเก็บแยกเป็นรายเดือน จะได้เทียบกับครั้งก่อนได้
   const monthKey = 'weight:' + day.slice(0, 7);
   const lastMonthKey = 'weight:' + addDays(day.slice(0, 8) + '01', -1).slice(0, 7);
-  const [times, foods, water, diet, weights, lastMonth, fast] = await Promise.all([logTimes(day), q(mine('food_logs').eq('day', day).order('id')), q(mine('water_logs').eq('day', day)), kvGet('diet', { lift: false }), kvGet(monthKey, {}), kvGet(lastMonthKey, {}), kvGet('if', { plan: 2, start: 12, since: null })]);
+  const [times, foods, water, diet, weights, lastMonth, fast] = await Promise.all([logTimes(day), q(mine('food_logs').eq('day', day).order('id')), q(mine('water_logs').eq('day', day)), kvGet('diet', { lift: false }), kvGet(monthKey, {}), kvGet(lastMonthKey, {}), kvGet('if', { plan: 2, start: 12, since: null }), S.shared || loadShared()]);
   const { ml } = await kvGet('water', { ml: 250 }); // ขนาดแก้ว/ขวดที่ผู้ใช้ตั้งเอง
   if (v !== S.view) return;
   const history = { ...lastMonth, ...weights };
@@ -220,7 +220,12 @@ async function renderHome() {
   const goal = target(S.body);
   const left = goal - eaten;
   let glasses = water[0]?.glasses || 0;
-  const none = (k, name, note) => `<div class="col center" style="gap:2px">${pic(k, 36)}<span style="font-size:12px">${name}</span><b>—</b><span class="tiny">${note}</span></div>`;
+  const nutri = foods.map((x) => nutrientsOf(x.name)).filter(Boolean);
+  const nu = (i, k, name, unit, note, max) => {
+    const has = nutri.filter((x) => x[i] != null);
+    const sum = Math.round(has.reduce((a, x) => a + x[i], 0));
+    return `<div class="col center" style="gap:2px">${pic(k, 36)}<span style="font-size:12px">${name}</span><b${has.length && sum > max ? ' style="color:var(--acc)"' : ''}>${has.length ? `${num(sum)} ${unit}` : '—'}</b><span class="tiny">${note}</span></div>`;
+  };
   // โปรตีน คาร์บ ไขมัน: เป้าคิดจากน้ำหนักและเป้าแคล ส่วนในอาหารเป็นค่าประมาณ
   const known = foods.map((x) => macrosOf(x.name)).filter(Boolean);
   const got = (k) => known.reduce((a, x) => a + x[k], 0);
@@ -243,7 +248,8 @@ async function renderHome() {
          <div class="row" style="justify-content:center;gap:8px">${diet.p ? '' : `<button id="lift" aria-pressed="${diet.lift}" style="font-size:13px">${diet.lift ? '✓ ' : ''}ฉันเล่นเวท</button>`}<button data-back="goals" style="font-size:13px">แก้เป้าเอง</button></div>
          <div class="tiny center">${diet.kcal || diet.p || diet.c != null || diet.f ? 'ใช้เป้าที่ตั้งเอง · ' : ''}ค่าประมาณ ไม่ได้วัดจริง${missing ? ' · ไม่รวม ' + missing + ' รายการที่ไม่มีข้อมูล' : ''}</div></div>
       <div class="col slide"><div class="col center">${ring(150, (glasses * ml) / 2000, 'var(--p)', num(glasses * ml), '/ 2,000 มล.')}<div class="row"><button id="wm" aria-label="ลดน้ำ ${ml} มล.">−</button>${pic('water', 40)}<button id="wp" class="pri" aria-label="เพิ่มน้ำ ${ml} มล.">+ ${num(ml)} มล.</button></div></div>
-         <div class="grid" style="--n:4">${none('sugar', 'น้ำตาล', 'ไม่เกิน 24 g')}${none('salt', 'โซเดียม', 'ไม่เกิน 2,000')}${none('egg', 'คอเลสฯ', 'ติดตามไว้')}${none('veg', 'ใยอาหาร', 'อย่างน้อย 25 g')}</div></div>`;
+         <div class="grid" style="--n:4">${nu(0, 'sugar', 'น้ำตาล', 'g', 'ไม่เกิน 24 g', 24)}${nu(1, 'salt', 'โซเดียม', 'mg', 'ไม่เกิน 2,000', 2000)}${nu(2, 'egg', 'คอเลสฯ', 'mg', 'ติดตามไว้', Infinity)}${nu(3, 'veg', 'ใยอาหาร', 'g', 'อย่างน้อย 25 g', Infinity)}</div>
+         <div class="tiny center">ค่าประมาณ · สินค้านับได้แค่น้ำตาลกับโซเดียม${foods.length > nutri.length ? ' · ไม่รวม ' + (foods.length - nutri.length) + ' รายการที่ไม่มีข้อมูล' : ''}</div></div>`;
     $('#big').scrollLeft = homePage * pageWidth();
     markDot();
     if ($('#body')) $('#body').onclick = () => go('body');
