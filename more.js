@@ -36,6 +36,17 @@ async function renderPlan(mode = 'browse', slot = 0) {
   if (mode === 'ai') return renderAi(day, goal, get, save);
 
   const slots = get(day);
+  // ปุ่มบันทึกว่ากิน: เฉพาะวันนี้และวันที่ผ่านมา · มื้อที่มีเมนูนี้ในไดอารี่แล้วขึ้นว่ากินแล้ว
+  const past = day <= today();
+  const eaten = past && slots.some(Boolean) ? await q(mine('food_logs').eq('day', day)) : [];
+  if (v !== S.view) return;
+  const wasEaten = (name, i) => eaten.some((l) => l.name === name && Number(l.meal) === i);
+  const logBtn = (name, i) => {
+    if (!past || !allFoods().some((f) => f.n === name)) return '';
+    return wasEaten(name, i)
+      ? '<span class="acc" style="flex:0 0 auto;font-size:13px;font-weight:700;padding:0 4px">✓ กินแล้ว</span>'
+      : `<button class="pri" data-eat="${i}" aria-label="บันทึกว่ากิน ${esc(name)}" style="flex:0 0 auto;width:auto;min-height:44px;padding:0 14px;font-size:14px">บันทึก</button>`;
+  };
   const total = slots.reduce((a, n) => a + kcal(n), 0);
   const first = day.slice(0, 8) + '01';
   const inMonth = new Date(at(day).getFullYear(), at(day).getMonth() + 1, 0).getDate();
@@ -47,7 +58,7 @@ async function renderPlan(mode = 'browse', slot = 0) {
     <div class="between"><button id="prev" aria-label="ก่อนหน้า">‹</button><span class="mute">${P.view === 'week' ? thDate(weekDays[0]) + ' – ' + thDate(weekDays[6]) : thDate(day, { month: 'long' })}</span><button id="next" aria-label="ถัดไป">›</button></div>
     <div class="cal">${WD.map((w) => `<span class="mute">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${days.map((d) => { const n = get(d).filter(Boolean).length; return `<button data-d="${d}" class="${d === day ? 'sel' : d === today() ? 'today' : ''}" style="${n && d !== day ? 'background:var(--soft)' : ''}">${at(d).getDate()}<span style="font-size:10px">${'•'.repeat(n) || '&nbsp;'}</span></button>`; }).join('')}</div>
     <div class="between"><h2>${thDate(day, { weekday: 'long', day: 'numeric', month: 'short' })}</h2><span class="acc">${num(total)} kcal</span></div>
-    ${slots.map((name, i) => `<div class="card row" style="flex-direction:row;padding:4px 10px"><button class="plain grow left" data-slot="${i}" style="min-height:54px">${name ? icon(foodByName(name), 46) : pic(MEALPIC[i], 46)}<span class="col grow" style="gap:0"><b style="font-size:14px">${name ? esc(name) : 'ใส่เมนู'}</b><span class="tiny">${MEALS[i]}${name ? ' · ' + num(kcal(name)) + ' kcal' : ''}</span></span></button>${name ? `<button class="link" data-rm="${i}" aria-label="เอาออก">✕</button>` : ''}</div>`).join('')}
+    ${slots.map((name, i) => `<div class="card row" style="flex-direction:row;padding:4px 10px"><button class="plain grow left" data-slot="${i}" style="min-height:54px">${name ? icon(foodByName(name), 46) : pic(MEALPIC[i], 46)}<span class="col grow" style="gap:0"><b style="font-size:14px">${name ? esc(name) : 'ใส่เมนู'}</b><span class="tiny">${MEALS[i]}${name ? ' · ' + num(kcal(name)) + ' kcal' : ''}</span></span></button>${name ? logBtn(name, i) + `<button class="link" data-rm="${i}" aria-label="เอาออก">✕</button>` : ''}</div>`).join('')}
     <div class="mute center">สัปดาห์นี้วางแผนแล้ว ${planned} / 7 วัน · รวม ${num(weekDays.reduce((a, d) => a + get(d).reduce((b, n) => b + kcal(n), 0), 0))} kcal</div>
     <button id="copy">คัดลอกไปวันถัดไป</button><button id="ai" class="pri">ให้ AI คิดเมนู</button>`);
   const move = (dir) => {
@@ -61,6 +72,22 @@ async function renderPlan(mode = 'browse', slot = 0) {
   on('[data-d]', (el) => { S.day = el.dataset.d; renderPlan(); });
   on('[data-slot]', (el) => renderPlan('pick', Number(el.dataset.slot)));
   on('[data-rm]', async (el) => { const a = slots.slice(); a[el.dataset.rm] = ''; await save(day, a); renderPlan(); });
+  on('[data-eat]', async (el) => {
+    const i = Number(el.dataset.eat), food = allFoods().find((f) => f.n === slots[i]);
+    el.disabled = true;
+    try {
+      const time = day === today() ? timeNow() : '';
+      const logged = await q(db.from('food_logs').insert({ day, meal: i, name: food.n.slice(0, 120), kcal: Math.round(food.k) }).select().single());
+      if (food.menu?.protein != null) await noteMacros(logged, [Number(food.menu.protein), Number(food.menu.fat) || 0, food.k]).catch(() => {});
+      await noteTime(logged, time).catch(() => {});
+      await noteMeal(day, Math.round(food.k), time).catch(() => {});
+      toast(`บันทึก ${food.n} เป็นมื้อ${MEALS[i]}แล้ว`);
+      renderPlan();
+    } catch {
+      el.disabled = false;
+      toast('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }
+  });
   $('#copy').onclick = async () => { await save(addDays(day, 1), slots.slice()); toast('คัดลอกไป ' + thDate(addDays(day, 1)) + ' แล้ว'); renderPlan(); };
   $('#ai').onclick = () => renderPlan('ai');
 }
