@@ -247,33 +247,38 @@ async function renderExercise() {
 const FASTS = [['12:12', 12, 'เริ่มต้น'], ['14:10', 14, 'ง่าย'], ['16:8', 16, 'นิยม'], ['18:6', 18, 'ปานกลาง'], ['20:4', 20, 'ยาก'], ['23:1', 23, 'ยากมาก']];
 async function renderFasting() {
   const v = newView();
-  const [f, sub] = await Promise.all([kvGet('if', { plan: 2, start: 12, since: null }), pushOK() ? currentSub().catch(() => null) : null]);
+  const [f, sub] = await Promise.all([kvGet('if', { plan: 2 }), pushOK() ? currentSub().catch(() => null) : null]);
   if (v !== S.view) return;
   const alerting = f.notify && sub;
-  const hours = FASTS[f.plan][1];
-  const clock = (x) => String(x % 24).padStart(2, '0') + ':00';
-  page(`${header('อดอาหารแบบ IF', 'เลือกช่วงที่เหมาะกับคุณ', 'health', false)}${trackbar('fasting')}
+  const hours = FASTS[f.plan][1], H = 3600000;
+  const hm = (ms) => new Date(ms).toTimeString().slice(0, 5);
+  const active = !fastPhase(f, Date.now()).idle;
+  page(`${header('อดอาหารแบบ IF', 'เริ่มนับเองเมื่อคุณบันทึกอาหารมื้อแรก', 'health', false)}${trackbar('fasting')}
     <div class="grid" style="--n:3">${FASTS.map(([label, , level], i) => `<button class="tile ${i === f.plan ? 'on' : ''}" data-plan="${i}" style="min-height:54px;justify-content:center"><b>${label}</b><span class="tiny">${level}</span></button>`).join('')}</div>
-    <label class="between" style="flex-direction:row">เริ่มกินมื้อแรก<select id="start" style="width:auto">${Array.from({ length: 11 }, (_, i) => i + 6).map((h) => `<option value="${h}" ${h === f.start ? 'selected' : ''}>${clock(h)} น.</option>`).join('')}</select></label>
     <div class="card center" id="clock"></div>
-    <button class="pri" id="flip"></button>
-    <div class="mute center">กินได้ ${clock(f.start)} – ${clock(f.start + 24 - hours)}</div>
+    <div class="mute center">${active ? `กินได้ ${hm(f.first)} – ${hm(f.first + (24 - hours) * H)} แล้วอดถึง ${hm(f.first + 24 * H)}` : `บันทึกอาหารมื้อแรกแล้วจะเริ่มนับ กิน ${24 - hours} ชม. อด ${hours} ชม.`}</div>
+    <label class="between" style="flex-direction:row">มื้อแรกกินตอน<input type="time" id="first" style="width:auto" value="${active ? hm(f.first) : ''}"></label>
+    ${active ? '<button id="reset">ล้างเวลา</button>' : '<button class="pri" id="now">เริ่มจับเวลาตอนนี้</button>'}
     <button id="alert">${alerting ? 'แจ้งเตือนเริ่มกิน / เริ่มอด: เปิดอยู่ (แตะเพื่อปิด)' : 'เปิดแจ้งเตือนเริ่มกิน / เริ่มอด'}</button>
     <div class="warn">ไม่เหมาะกับคนอายุต่ำกว่า 18 ปี ตั้งครรภ์หรือให้นม มีประวัติความผิดปกติของการกิน หรือเป็นเบาหวาน ถ้าเวียนหัวหรือไม่สบายให้หยุดแล้วกินอาหาร</div>`);
   const tick = () => {
     const p = fastPhase(f, Date.now());
-    const s = Math.ceil(p.left / 1000), two = (n) => String(n).padStart(2, '0');
-    $('#flip').hidden = !p.eating && !p.early;
-    $('#flip').textContent = p.eating ? 'กินเสร็จแล้ว เริ่มอดเลย' : 'ยกเลิก กลับไปกินต่อ';
-    const big = `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
-    $('#clock').innerHTML = ring(230, p.fraction, 'var(--acc)', big, p.label).replace('font-size="38"', 'font-size="31"');
+    $('#clock').innerHTML = ring(230, p.fraction, 'var(--acc)', fastBig(p), p.label).replace('font-size="38"', 'font-size="31"');
   };
   tick();
   timer = setInterval(tick, 1000);
   const put = async (patch) => { await kvSet('if', { ...f, ...patch }); renderFasting(); };
   on('[data-plan]', (el) => put({ plan: Number(el.dataset.plan) }));
-  $('#start').onchange = (e) => put({ start: Number(e.target.value) });
-  $('#flip').onclick = () => put({ since: fastPhase(f, Date.now()).eating ? Date.now() : null });
+  $('#first').onchange = (e) => {
+    if (!e.target.value) return;
+    const [h, m] = e.target.value.split(':').map(Number);
+    const d = new Date();
+    d.setHours(h, m, 0, 0);
+    if (d > Date.now()) d.setDate(d.getDate() - 1);
+    put({ first: d.getTime() });
+  };
+  if ($('#now')) $('#now').onclick = () => put({ first: Date.now() });
+  if ($('#reset')) $('#reset').onclick = () => put({ first: null });
   $('#alert').onclick = async () => {
     if (alerting) return put({ notify: false });
     if (sub) return put({ notify: true });
@@ -282,21 +287,28 @@ async function renderFasting() {
     renderRemind();
   };
 }
-// ตอนนี้อยู่ช่วงไหน และเหลืออีกเท่าไร (ms) ยึดเวลาเริ่มกินที่ตั้งไว้
-// since = กด "กินเสร็จแล้ว" ก่อนหมดช่วงกิน มีผลถึงเวลาเริ่มกินรอบถัดไปเท่านั้น
+// ตอนนี้อยู่ช่วงไหน และเหลืออีกเท่าไร (ms) เริ่มนับจาก f.first = เวลาที่บันทึกมื้อแรก
 function fastPhase(f, now) {
-  const H = 3600000, hours = FASTS[f.plan][1], eat = (24 - hours) * H;
-  const d = new Date(now);
-  d.setHours(f.start, 0, 0, 0);
-  if (d > now) d.setDate(d.getDate() - 1);
-  const from = d.getTime();
-  d.setDate(d.getDate() + 1);
-  const next = d.getTime();
-  const early = f.since > from && f.since <= now && f.since < from + eat;
-  const fastFrom = early ? f.since : from + eat;
-  return now < fastFrom
-    ? { eating: true, left: from + eat - now, fraction: (now - from) / eat, label: 'เหลือเวลากิน' }
-    : { eating: false, early, left: next - now, fraction: (now - fastFrom) / (next - fastFrom), label: 'เหลือเวลาอด' };
+  const H = 3600000, eat = (24 - FASTS[f.plan][1]) * H, into = now - f.first;
+  if (!f.first || into < 0 || into >= 24 * H) return { idle: true, fraction: 0, label: 'รอมื้อแรก' };
+  return into < eat
+    ? { eating: true, left: eat - into, fraction: into / eat, label: 'เหลือเวลากิน' }
+    : { left: 24 * H - into, fraction: (into - eat) / (24 * H - eat), label: 'เหลือเวลาอด' };
+}
+const fastBig = (p) => {
+  if (p.idle) return '--:--';
+  const s = Math.ceil(p.left / 1000), two = (n) => String(n).padStart(2, '0');
+  return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+};
+// เรียกหลังบันทึกอาหาร ถ้าเป็นมื้อแรกของรอบ ให้เริ่มจับเวลา (พลาดได้ ไม่กระทบการบันทึกอาหาร)
+async function noteMeal(day, kcal) {
+  if (day !== today() || !(kcal > 0)) return;
+  try {
+    const f = await kvGet('if', { plan: 2, notify: false });
+    const now = Date.now(), eat = (24 - FASTS[f.plan][1]) * 3600000;
+    if (f.first && (now - f.first < eat || iso(new Date(f.first)) === today())) return;
+    await kvSet('if', { ...f, first: now });
+  } catch { /* เน็ตหลุด ตั้งเวลาเองได้ในหน้า IF */ }
 }
 
 /* ---------- ประจำเดือน ---------- */

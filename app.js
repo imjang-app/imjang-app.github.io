@@ -234,8 +234,7 @@ async function renderHome() {
     const el = $('#ifring');
     if (!el) return;
     const p = fastPhase(fast, Date.now());
-    const s = Math.ceil(p.left / 1000), two = (n) => String(n).padStart(2, '0');
-    el.innerHTML = homeRing(p.fraction, `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`, 32) + `<span style="font-size:12px">${p.label}</span><span class="tiny">IF ${FASTS[fast.plan][0]} ›</span>`;
+    el.innerHTML = homeRing(p.fraction, fastBig(p), 32) + `<span style="font-size:12px">${p.label}</span><span class="tiny">IF ${FASTS[fast.plan][0]} ›</span>`;
   };
   const draw = () => {
     // สองหน้าวางเรียงกัน ปัดซ้ายขวาได้
@@ -423,6 +422,7 @@ function renderChosen(meal, food) {
     const extra = tops.map((t, i) => (count[i] ? `${t[0]}${count[i] > 1 ? '×' + count[i] : ''}` : '')).filter(Boolean);
     const name = (food.n + (extra.length ? ' + ' + extra.join(', ') : '') + (qty !== 1 ? ` (×${qty})` : '')).slice(0, 120);
     await q(db.from('food_logs').insert({ day: S.day, meal, name, kcal: total() }));
+    await noteMeal(S.day, total());
     renderDiary();
   };
 }
