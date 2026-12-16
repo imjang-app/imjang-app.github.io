@@ -133,13 +133,13 @@ function renderBuild(name, done, back) {
   };
   $('#bsave').onclick = async () => {
     // ชื่อห้ามมี + หรือ (×...) เพราะใช้คั่นท็อปปิ้งกับจำนวนในรายการที่บันทึก
-    const n = $('#bn').value.replace(/[+×]/g, ' ').replace(/\s+/g, ' ').trim();
+    let n = $('#bn').value.replace(/[+×]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!n) return toast('ตั้งชื่อเมนูก่อน');
     if (!rows.length) return toast('ใส่วัตถุดิบอย่างน้อย 1 อย่าง');
-    if (FOODS.some((x) => x.n === n)) return toast('ชื่อนี้มีในคลังแล้ว ลองตั้งชื่ออื่น');
-    if (S.own.some((x) => x.name === n)) return toast('คุณมีเมนูชื่อนี้แล้ว ลองตั้งชื่ออื่น');
     const kcal = Math.round(sum('kcal'));
     if (kcal > 5000) return toast('เกิน 5,000 kcal ลองเช็กจำนวนอีกที');
+    n = freeName(n);
+    if (!n) return $('#bn').focus();
     $('#bsave').disabled = true;
     try {
       const row = await q(db.from('foods').insert({ name: n, kcal }).select().single());

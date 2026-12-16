@@ -489,6 +489,15 @@ function renderChosen(meal, food) {
     renderDiary();
   };
 }
+// ชื่อซ้ำกับเมนูในแอป ของตัวเอง หรือสินค้าที่แชร์ → เสนอชื่อใหม่ให้ คืน null ถ้าผู้ใช้ไม่เอา
+function freeName(n) {
+  const taken = (x) => FOODS.some((f) => f.n === x) || S.own.some((f) => f.name === x) || (S.shared || []).some((f) => f.name === x);
+  if (!taken(n)) return n;
+  const base = n.replace(/ \(ทำเอง( \d+)?\)$/, '').slice(0, 66);
+  let next = `${base} (ทำเอง)`;
+  for (let i = 2; taken(next); i++) next = `${base} (ทำเอง ${i})`;
+  return confirm(`มีเมนูชื่อ "${n}" แล้ว\nบันทึกของคุณแยกเป็น "${next}" ไหม\n(กดยกเลิก ถ้าอยากตั้งชื่อเอง)`) ? next : null;
+}
 function renderNewFood(name, done, back) {
   page(`<button class="link" id="back">‹ กลับ</button><h1>เมนูใหม่</h1>
     <form id="nf" class="card"><label>ชื่อเมนู<input name="name" required maxlength="80" value="${esc(name)}"></label>
@@ -498,7 +507,9 @@ function renderNewFood(name, done, back) {
   $('#nf').onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target.elements;
-    const row = await q(db.from('foods').insert({ name: f.name.value.trim(), kcal: Number(f.kcal.value) }).select().single());
+    const free = freeName(f.name.value.trim());
+    if (!free) return f.name.focus();
+    const row = await q(db.from('foods').insert({ name: free, kcal: Number(f.kcal.value) }).select().single());
     S.own.push(row);
     await markAdded(row.name);
     done({ n: row.name, k: row.kcal, c: -1, i: 'smile', g: '' });
