@@ -211,7 +211,7 @@ const HK = {
   steps: { title: 'ดึงก้าวจากแอปสุขภาพ', run: '1. ดึงก้าววันนี้', shortcut: 'imjangsteps', parse: parseSteps, none: 'ยังไม่มีจำนวนก้าวให้วาง กดปุ่มที่ 1 ก่อน', done: (n) => `บันทึก ${num(n)} ก้าวแล้ว`, note: 'ใช้ได้กับ iPhone',
     setup: ['เปิดแอป <b>คำสั่งลัด</b> แตะ <b>+</b>', 'เพิ่ม <b>ค้นหาตัวอย่างสุขภาพ</b> (Find Health Samples) ประเภท <b>ก้าว</b> (Steps)', 'ตัวกรอง <b>วันที่เริ่มต้น คือวันนี้</b>', 'เพิ่ม <b>คำนวณสถิติ</b> (Calculate Statistics) เลือก <b>ผลรวม</b> (Sum)', 'เพิ่ม <b>คัดลอกไปยังคลิปบอร์ด</b> (Copy to Clipboard)', 'ตั้งชื่อว่า <b>imjangsteps</b> (พิมพ์เล็ก ติดกัน)'] },
   ex: { title: 'ดึงออกกำลังกายจากแอปสุขภาพ', run: '1. ดึงนาทีออกกำลังกายวันนี้', shortcut: 'imjangex', parse: parseMinutes, none: 'ยังไม่มีจำนวนนาทีให้วาง กดปุ่มที่ 1 ก่อน', done: (n) => (n ? `บันทึกออกกำลังกาย ${num(n)} นาทีแล้ว` : 'วันนี้แอปสุขภาพยังไม่มีนาทีออกกำลังกาย'), note: 'ใช้ได้กับ iPhone · แอปสุขภาพมักนับนาทีออกกำลังกายจาก Apple Watch ถ้าไม่มีนาฬิกาอาจได้ 0 · แคลเป็นค่าประมาณ',
-    setup: ['เปิดแอป <b>คำสั่งลัด</b> กดค้างที่ <b>imjangsteps</b> แล้วแตะ <b>ทำซ้ำ</b> (Duplicate)', 'เปิดอันที่ได้ แตะ <b>Steps</b> เปลี่ยนเป็น <b>Exercise Time</b> (นาทีออกกำลังกาย)', 'เปลี่ยนชื่อเป็น <b>imjangex</b> (พิมพ์เล็ก ติดกัน)', 'กด ▶ ลองหนึ่งครั้ง ถ้าถามสิทธิ์ให้กดอนุญาต'] },
+    setup: ['เปิดแอป <b>คำสั่งลัด</b> กดค้างที่ <b>imjangsteps</b> แล้วแตะ <b>ทำสำเนา</b> (Duplicate)', 'เปิดอันที่ได้ แตะ <b>Steps</b> เปลี่ยนเป็น <b>Exercise Time</b> (นาทีออกกำลังกาย)', 'เปลี่ยนชื่อเป็น <b>imjangex</b> (พิมพ์เล็ก ติดกัน)', 'กด ▶ ลองหนึ่งครั้ง ถ้าถามสิทธิ์ให้กดอนุญาต'] },
 };
 function weekSetup(kind) {
   const type = kind === 'steps' ? '<b>ก้าว</b> (Steps)' : '<b>Exercise Time</b>', name = HK[kind].shortcut + 'week';
@@ -234,8 +234,10 @@ function healthCard(kind, save, saveDays) {
     <button type="button" id="hkrun">${k.run}</button><span class="tiny">แอปคำสั่งลัดจะเปิดขึ้น เสร็จแล้วสลับกลับมาที่อิ่มจัง</span>
     <button type="button" class="pri" id="hkpaste">2. วางและบันทึก</button><span class="tiny">ถ้า iPhone ถาม ให้แตะ “วาง”</span>
     <button type="button" id="hkweek">ดึงย้อนหลัง 7 วัน</button><span class="tiny">เสร็จแล้วกลับมากด “2. วางและบันทึก” เหมือนกัน</span>
-    <details><summary style="${summary}">ครั้งแรก: คำสั่งลัดของวันนี้</summary>${list(k.setup)}</details>
-    <details><summary style="${summary}">ครั้งแรก: คำสั่งลัดย้อนหลัง 7 วัน</summary>${list(weekSetup(kind))}</details>
+    <details open><summary style="${summary}">ครั้งแรก: ติดตั้งคำสั่งลัด</summary>
+      <div class="col" style="gap:8px">${[[k.shortcut, 'ติดตั้งอันของวันนี้'], [k.shortcut + 'week', 'ติดตั้งอันย้อนหลัง 7 วัน']].map(([f, t]) => `<a href="shortcuts/${f}.shortcut" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:26px;border:2.5px solid var(--acc);background:var(--soft);color:var(--acc);font-weight:700;text-decoration:none">⬇️ ${t}</a>`).join('')}</div>
+      ${list(['กดปุ่มด้านบน แล้วกด <b>ดาวน์โหลด</b>', 'แตะไฟล์ที่โหลดมา แล้วกด <b>เพิ่มคำสั่งลัด</b>', 'ครั้งแรกที่ดึง ถ้าถามสิทธิ์ ให้กด <b>อนุญาต</b>', 'ติดตั้งครั้งเดียว ครั้งต่อไปกดปุ่มดึงได้เลย และไม่ต้องเปลี่ยนชื่อไฟล์'])}</details>
+    <details><summary style="${summary}">ติดตั้งไม่ได้? สร้างเอง</summary><b>ของวันนี้</b>${list(k.setup)}<b>ย้อนหลัง 7 วัน</b>${list(weekSetup(kind))}</details>
     <span class="tiny">${k.note}</span></div>`;
   $('#hkrun').onclick = () => { location.href = 'shortcuts://run-shortcut?name=' + k.shortcut; };
   $('#hkweek').onclick = () => { location.href = 'shortcuts://run-shortcut?name=' + k.shortcut + 'week'; };
