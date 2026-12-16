@@ -170,6 +170,15 @@ const allFoods = () => FOODS.concat(
   S.own.map((x) => ({ n: x.name, k: x.kcal, c: -1, i: 'smile', g: '', prod: (S.shared || []).find((b) => b.name === x.name) })),
   (S.shared || []).filter((b) => !S.own.some((x) => x.name === b.name)).map((b) => ({ n: b.name, k: b.kcal, c: { 'อาหาร': 0, 'ขนม': 5, 'เครื่องดื่ม': 6 }[productType(b.serving)] ?? -2, i: 'smile', g: '', prod: b })),
 );
+// เวลาที่เพิ่มเข้าคลัง: สินค้าใช้ created_at ส่วนเมนูของฉันจำเวลาไว้ใน kv (ของเก่าที่ไม่มีเวลา เรียงตาม id)
+const addedAt = (f) => {
+  const own = f.c === -1 && S.own.find((x) => x.name === f.n);
+  return S.added?.[f.n] || (f.prod?.created_at && Date.parse(f.prod.created_at)) || (own ? own.id : 0);
+};
+async function markAdded(name) {
+  S.added = { ...(await kvGet('added', {})), [name]: Date.now() };
+  await kvSet('added', S.added);
+}
 const loadShared = async () => { try { S.shared = await q(db.from('barcodes').select('*')); } catch { S.shared ||= []; } };
 const norm = (s) => s.toLowerCase().replace(/[่-์\s]/g, '').replace(/กระ/g, 'กะ');
 function suggest(text) {
@@ -417,6 +426,7 @@ function renderNewFood(name, done, back) {
     const f = e.target.elements;
     const row = await q(db.from('foods').insert({ name: f.name.value.trim(), kcal: Number(f.kcal.value) }).select().single());
     S.own.push(row);
+    await markAdded(row.name);
     done({ n: row.name, k: row.kcal, c: -1, i: 'smile', g: '' });
   };
 }
@@ -435,7 +445,7 @@ function renderLibrary() {
   const show = () => {
     const text = $('#s').value.trim();
     const mineCat = S.cat === CATS.length;
-    const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => (a.c < 0 || a.prod ? 0 : 1) - (b.c < 0 || b.prod ? 0 : 1)); // ที่เพิ่มกันเองขึ้นก่อน
+    const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => ((a.c < 0 || a.prod ? 0 : 1) - (b.c < 0 || b.prod ? 0 : 1)) || addedAt(b) - addedAt(a)); // ที่เพิ่มกันเองขึ้นก่อน
     $$('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === S.cat));
     $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${f.prod && f.c !== -1 ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
     on('[data-f]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f]); });
@@ -593,6 +603,7 @@ async function start(user, skipIntro = false) {
   await q(db.from('profiles').update({ last_seen: today() }).eq('id', user.id));
   const [body, own, extra, look, diet, myPF] = await Promise.all([q(mine('body')), q(mine('foods').order('id')), kvGet('extra', {}), kvGet('look', null), kvGet('diet', { lift: false }), kvGet('myfoods', {})]);
   S.myPF = myPF;
+  S.added = await kvGet('added', {});
   loadShared();
   S.diet = diet;
   S.body = body[0] || null;

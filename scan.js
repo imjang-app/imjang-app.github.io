@@ -347,6 +347,7 @@ function renderProduct(meal, p, back) {
     try {
       await remember();
       if (!S.own.some((x) => x.name === base)) S.own.push(await q(db.from('foods').insert({ name: base, kcal: p.kcal }).select().single()));
+      await markAdded(base);
       S.cat = CATS.length;
       go('library');
       toast('เก็บเข้าคลังแล้ว อยู่ใน “ของฉัน”');

@@ -132,6 +132,7 @@ function renderBuild(name, done, back) {
     try {
       const row = await q(db.from('foods').insert({ name: n, kcal }).select().single());
       S.own.push(row);
+      await markAdded(n);
       S.myPF = { ...(await kvGet('myfoods', {})), [n]: [Math.round(sum('p')), Math.round(sum('f')), kcal] };
       await kvSet('myfoods', S.myPF);
       done({ n: row.name, k: row.kcal, c: -1, i: 'smile', g: '' });
