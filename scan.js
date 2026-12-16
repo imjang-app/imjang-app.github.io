@@ -405,13 +405,29 @@ const labelExample = () => `<div class="card" id="ocreg" style="gap:8px"><b clas
   <span class="mute center">ถ่ายใกล้ ๆ ให้ตรง ตัวหนังสือชัด ไม่มีแสงสะท้อน<br>ถ้าซองไม่มีตารางนี้ ให้กลับไปกด “ถาม AI ว่ากี่แคล”<br>รูปที่ถ่ายจะถูกส่งให้ AI ของ Google อ่าน</span></div>`;
 const labelPicker = () => `<label id="ocrl" style="display:flex;flex-direction:row;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:0 14px;border-radius:26px;background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700;cursor:pointer">${CAM}ถ่ายตารางโภชนาการ ให้แอปอ่านให้<input id="ocrf" type="file" accept="image/*" hidden></label>
   <span class="mute center" id="ocrmsg" role="status"></span><div class="center" id="ocrpic"></div>${labelExample()}`;
+// แถบโหลดตอนรอ AI: ไม่รู้ว่าเสร็จเมื่อไร เลยค่อย ๆ วิ่งช้าลงจนเกือบเต็ม พร้อมนับวินาที
+function labelLoading(msg) {
+  msg.innerHTML = `<span data-t></span>
+    <span role="progressbar" aria-label="กำลังอ่านฉลาก" style="display:block;height:16px;margin:8px auto 4px;max-width:320px;border-radius:99px;background:var(--soft);border:2px solid var(--acc);overflow:hidden"><i style="display:block;height:100%;width:4%;border-radius:99px;background:repeating-linear-gradient(45deg,#c22631 0 12px,#e0606a 12px 24px);transition:width 1s linear"></i></span>
+    <span data-s></span>`;
+  const t0 = Date.now(), bar = msg.querySelector('i');
+  const tick = () => {
+    if (!bar.isConnected) return clearInterval(timer);
+    const s = Math.round((Date.now() - t0) / 1000);
+    bar.style.width = `${Math.round(4 + 91 * (1 - Math.exp(-s / 14)))}%`;
+    msg.querySelector('[data-t]').textContent = s < 4 ? 'กำลังส่งรูปให้ AI…' : s < 20 ? 'AI กำลังอ่านฉลาก…' : 'AI ตอบช้าหน่อย กำลังลองรุ่นอื่น…';
+    msg.querySelector('[data-s]').textContent = `${s} วินาที · ปกติไม่เกิน 40 วินาที`;
+  };
+  const timer = setInterval(tick, 1000);
+  tick();
+}
 function bindLabel(form, after = () => {}) {
   let shown = null;
   let run = 0;
   const read = async (file) => {
     const mine = ++run;
     const msg = $('#ocrmsg');
-    msg.textContent = 'กำลังอ่านฉลาก… (ประมาณ 5–20 วินาที)';
+    labelLoading(msg);
     if ($('#ocreg')) $('#ocreg').style.display = 'none';
     if (shown) URL.revokeObjectURL(shown);
     shown = URL.createObjectURL(file);
