@@ -597,3 +597,17 @@ TABLE93.split('\n').forEach((line) => {
   const [n, k, c, i] = line.split('|');
   if (!FOODS.some((x) => x.n === n)) FOODS.push({ n, k: Number(k), c: Number(c), i, g: '' });
 });
+// KFC และถาดสุกี้ตี๋น้อย จากตารางที่เจ้าของแอปส่งมา มีเฉพาะแคล: ชื่อ|kcal|หมวด|ไอคอน|ของแต่ง
+`KFC ข้าวยำไก่แซ่บ 364 กรัม|638|0|chickenrice|chili
+KFC ไก่ทอดฮอตแอนด์สไปซี่สะโพก 1 ชิ้น|279|3|friedchicken|chili
+KFC ไก่ป๊อป 100 กรัม|300|3|friedchicken|
+KFC ทาร์ตไข่ 1 ชิ้น|170|5|bread|egg
+สุกี้ตี๋น้อย หมูสันนอกถาดเล็ก 45 กรัม|66|2|noodle_white|pork
+สุกี้ตี๋น้อย หมูสันนอกถาดกลาง 70 กรัม|102|2|noodle_white|pork
+สุกี้ตี๋น้อย อกไก่ถาดเล็ก 51 กรัม|55|2|noodle_white|chicken
+สุกี้ตี๋น้อย อกไก่ถาดกลาง 123 กรัม|132|2|noodle_white|chicken
+สุกี้ตี๋น้อย หมูสามชั้นถาดเล็ก 39 กรัม|120|2|noodle_white|pork
+สุกี้ตี๋น้อย หมูสันคอถาดใหญ่ 170 กรัม|370|2|noodle_white|pork`.split('\n').forEach((line) => {
+  const [n, k, c, i, g] = line.split('|');
+  if (!FOODS.some((x) => x.n === n)) FOODS.push({ n, k: Number(k), c: Number(c), i, g });
+});
