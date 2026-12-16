@@ -358,7 +358,7 @@ function productIngredient(p) {
   return [String(p.name).slice(0, 60), (Number(p.kcal) || 0) * k, (Number(p.protein) || 0) * k, (Number(p.fat) || 0) * k, [['ครั้ง', grams || 100]], !grams];
 }
 
-// อ่านตารางโภชนาการจากรูปด้วย Tesseract ในเครื่อง (ฟรี รูปไม่ถูกส่งออกไปไหน)
+// อ่านตารางโภชนาการจากรูป: ให้ AI (askfood → Gemini) อ่านก่อน ถ้าใช้ไม่ได้ค่อยใช้ Tesseract ในเครื่อง
 let ocr = null;
 function loadOcr() {
   ocr ||= new Promise((ok, fail) => {
@@ -398,6 +398,22 @@ function parseLabel(text) {
     serving: size ? `${size[1]} ${/มล|มิลลิ|ml/.test(size[2]) ? 'มล.' : 'กรัม'}` : null,
   };
 }
+async function readLabelAi(canvas) {
+  const image = canvas.toDataURL('image/jpeg', 0.82).split(',')[1];
+  const { data, error } = await Promise.race([
+    db.functions.invoke('askfood', { body: { image } }),
+    new Promise((_, no) => setTimeout(() => no(new Error('slow')), 45000)),
+  ]);
+  if (error) {
+    const body = await error.context?.json?.().catch(() => null);
+    throw new Error(body?.error || 'ai');
+  }
+  if (typeof data?.found !== 'boolean') throw new Error('ai');
+  const ok = (v) => (data.found && Number.isFinite(v) && v >= 0 ? Math.round(v * 10) / 10 : null);
+  const got = { by: 'ai', serving: ok(data.size) > 0 ? `${ok(data.size)} ${data.unit === 'ml' ? 'มล.' : 'กรัม'}` : null };
+  ['kcal', 'protein', 'carb', 'fat', 'sugar', 'sodium', 'chol', 'fiber'].forEach((k) => { got[k] = ok(data[k]); });
+  return got;
+}
 async function readLabel(file) {
   const url = URL.createObjectURL(file);
   try {
@@ -409,8 +425,10 @@ async function readLabel(file) {
     c.width = Math.round(img.naturalWidth * k);
     c.height = Math.round(img.naturalHeight * k);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    let why;
+    try { return await readLabelAi(c); } catch (e) { why = e.message; }
     const worker = await Promise.race([loadOcr(), new Promise((_, no) => setTimeout(() => no(new Error('load')), 60000))]);
-    return parseLabel((await worker.recognize(c)).data.text);
+    return { ...parseLabel((await worker.recognize(c)).data.text), why };
   } finally { URL.revokeObjectURL(url); }
 }
 // ปุ่มถ่ายฉลาก + เติมค่าที่อ่านได้ลงช่องในฟอร์ม (ช่องตั้งชื่อตาม kcal, protein, carb, fat, sugar, sodium)
@@ -426,7 +444,7 @@ const labelExample = () => `<div class="card" id="ocreg" style="gap:8px"><b clas
     <rect x="34" y="40" width="232" height="258" rx="14" fill="none" stroke="#d62233" stroke-width="4" stroke-dasharray="12 7"/>
     <text x="150" y="317" text-anchor="middle" font-size="14" font-weight="700" fill="#d62233">ถ่ายให้เห็นทั้งกรอบแดง</text>
   </svg>
-  <span class="mute center">ถ่ายใกล้ ๆ ให้ตรง ตัวหนังสือชัด ไม่มีแสงสะท้อน<br>ถ้าซองไม่มีตารางนี้ ให้กลับไปกด “ถาม AI ว่ากี่แคล”</span></div>`;
+  <span class="mute center">ถ่ายใกล้ ๆ ให้ตรง ตัวหนังสือชัด ไม่มีแสงสะท้อน<br>ถ้าซองไม่มีตารางนี้ ให้กลับไปกด “ถาม AI ว่ากี่แคล”<br>รูปที่ถ่ายจะถูกส่งให้ AI ของ Google อ่าน</span></div>`;
 const labelPicker = () => `<label id="ocrl" style="display:flex;flex-direction:row;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:0 14px;border-radius:26px;background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700;cursor:pointer">${CAM}ถ่ายตารางโภชนาการ ให้แอปอ่านให้<input id="ocrf" type="file" accept="image/*" hidden></label>
   <span class="mute center" id="ocrmsg" role="status"></span><div class="center" id="ocrpic"></div>${labelExample()}`;
 function bindLabel(form, after = () => {}) {
@@ -436,7 +454,7 @@ function bindLabel(form, after = () => {}) {
     e.target.value = '';
     if (!file) return;
     const msg = $('#ocrmsg');
-    msg.textContent = 'กำลังอ่านฉลาก… (ครั้งแรกนานหน่อย)';
+    msg.textContent = 'กำลังอ่านฉลาก… (ประมาณ 5–20 วินาที)';
     if ($('#ocreg')) $('#ocreg').style.display = 'none';
     if (shown) URL.revokeObjectURL(shown);
     shown = URL.createObjectURL(file);
@@ -448,7 +466,8 @@ function bindLabel(form, after = () => {}) {
       const n = keys.filter((k) => got[k] != null && form.namedItem(k)).length;
       keys.forEach((k) => { const el = form.namedItem(k); if (el) el.value = got[k] ?? ''; });
       after(got);
-      msg.textContent = n ? 'อ่านได้แล้ว เทียบตัวเลขกับรูปก่อนบันทึกนะ ช่องที่ว่างคืออ่านไม่ออก' : 'อ่านไม่ออก ลองถ่ายให้ตรง ใกล้ ๆ ไม่มีแสงสะท้อน หรือกรอกเองได้';
+      const lead = got.by === 'ai' ? '' : got.why === 'busy' ? 'โควตา AI ฟรีเต็มหรือคนใช้เยอะ เลยใช้ตัวอ่านธรรมดา · ' : 'ต่อ AI ไม่ได้ เลยใช้ตัวอ่านธรรมดา · ';
+      msg.textContent = lead + (n ? 'อ่านได้แล้ว เทียบตัวเลขกับรูปก่อนบันทึกนะ ช่องที่ว่างคืออ่านไม่ออก' : 'อ่านไม่ออก ลองถ่ายให้ตรง ใกล้ ๆ ไม่มีแสงสะท้อน หรือกรอกเองได้');
     } catch {
       if (msg.isConnected) msg.textContent = 'อ่านไม่สำเร็จ เช็กเน็ตแล้วลองใหม่ หรือกรอกเองได้';
     }
