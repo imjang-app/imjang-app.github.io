@@ -450,10 +450,12 @@ function renderChosen(meal, food) {
     ${whenFields(meal)}
     <button class="pri" id="save">บันทึก</button>
     ${mineRow ? '<button type="button" id="again">ครั้งนี้ใส่ไม่เท่าเดิม ปรับวัตถุดิบ</button>' : ''}
+    ${!mineRow && !drink && FOODS.some((x) => x.n === food.n) ? '<button type="button" id="custom">ทำเอง? แก้หรือเพิ่มวัตถุดิบ</button>' : ''}
     ${mineRow ? `<button type="button" id="rmfood" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบเมนูนี้ออกจากคลัง</button>` : ''}`);
   newView();
   bindWhen();
   if ($('#rmfood')) $('#rmfood').onclick = () => deleteOwnFood(food.n);
+  if ($('#custom')) $('#custom').onclick = () => renderBuild(food.n, (f) => renderChosen(meal, f), () => renderChosen(meal, food), starterRows(food));
   if ($('#again')) $('#again').onclick = async () => {
     const view = S.view;
     const last = await kvGet('ing:' + mineRow.id, []);
