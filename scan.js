@@ -1,20 +1,27 @@
 // สแกนบาร์โค้ดสินค้า: หาในตารางที่เพื่อน ๆ กรอกไว้ก่อน แล้วค่อยถาม Open Food Facts ถ้าไม่มีให้กรอกจากฉลาก
 'use strict';
+// ตัวอ่านบาร์โค้ด (zxing-wasm) ใช้ได้ทั้ง Safari บน iPhone และเบราว์เซอร์อื่น
 let scanLib = null;
 function loadScanLib() {
   scanLib ||= new Promise((ok, fail) => {
     const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';
-    s.onload = ok;
+    s.src = 'https://cdn.jsdelivr.net/npm/barcode-detector@3.0.8/dist/iife/ponyfill.js';
+    s.onload = () => ok(new BarcodeDetectionAPI.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] }));
     s.onerror = () => { scanLib = null; s.remove(); fail(new Error('load')); };
     document.head.appendChild(s);
   });
   return scanLib;
 }
-const newReader = (id) => new Html5Qrcode(id, {
-  verbose: false,
-  formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8, Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E],
-});
+async function readBarcode(source) {
+  const hits = await (await loadScanLib()).detect(source);
+  return hits.find((x) => /^\d{8,14}$/.test(x.rawValue))?.rawValue || null;
+}
+function camError(e) {
+  if (e?.name === 'NotAllowedError') return 'แอปยังไม่ได้รับอนุญาตให้ใช้กล้อง กดเปิดกล้องอีกครั้งแล้วเลือก "อนุญาต"';
+  if (e?.name === 'NotReadableError') return 'กล้องถูกแอปอื่นใช้อยู่ ปิดแอปนั้นแล้วลองใหม่';
+  if (e?.message === 'load') return 'โหลดตัวอ่านบาร์โค้ดไม่ได้ เช็กเน็ตแล้วลองใหม่';
+  return 'เปิดกล้องไม่ได้ ใช้ถ่ายรูปหรือพิมพ์เลขด้านล่างแทนได้';
+}
 
 // รูปสินค้า: รับเฉพาะรูปที่ถ่ายในแอป (ย่อแล้ว) หรือรูปจาก Open Food Facts
 const safeImage = (s) => (typeof s === 'string' && (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s) || /^https:\/\/images\.openfoodfacts\.org\/[^\s"'<>]+$/.test(s)) ? s : null);
@@ -129,23 +136,30 @@ async function searchByName(text) {
 function renderScan(meal, back) {
   page(`<button class="link" id="back">‹ กลับ</button><h1>สแกนบาร์โค้ด</h1>
     <div class="card"><div id="cam" style="border-radius:16px;overflow:hidden"></div>
-      <span class="mute center" id="msg">กำลังเปิดกล้อง…</span></div>
+      <span class="mute center" id="msg">กำลังเปิดกล้อง…</span>
+      <button type="button" id="retry" hidden>เปิดกล้องอีกครั้ง</button></div>
     <label class="card" id="shotl" hidden>ถ่ายรูปบาร์โค้ดแทน<input id="shot" type="file" accept="image/*"></label>
-    <form class="card" id="cf"><label>หรือพิมพ์เลขใต้บาร์โค้ด<input id="code" inputmode="numeric" autocomplete="off" placeholder="เช่น 8852046011425"></label><button>ค้นหา</button></form>
-    <div id="shotbox" hidden></div>`);
+    <form class="card" id="cf"><label>หรือพิมพ์เลขใต้บาร์โค้ด<input id="code" inputmode="numeric" autocomplete="off" placeholder="เช่น 8852046011425"></label><button>ค้นหา</button></form>`);
   const v = newView();
-  let cam = null, busy = false;
-  const stop = async () => {
-    const c = cam;
-    cam = null;
-    if (c) { try { await c.stop(); } catch { /* ปิดไปแล้ว */ } }
+  let stream = null, run = 0, busy = false;
+  const stop = () => {
+    run++;
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    if ($('#cam')) $('#cam').textContent = '';
+  };
+  const fail = (text) => {
+    stop();
+    if (v !== S.view || !$('#msg')) return;
+    $('#msg').textContent = text;
+    $('#retry').hidden = $('#shotl').hidden = false;
   };
   // ออกจากหน้านี้ทางไหนก็ตาม ต้องปิดกล้อง
   const watch = setInterval(() => { if (v !== S.view || !$('#cam')) { clearInterval(watch); stop(); } }, 500);
   const found = async (code) => {
     if (busy) return;
     busy = true;
-    await stop();
+    stop();
     $('#msg').textContent = 'กำลังค้นหา ' + code + '…';
     try {
       const p = await findProduct(code);
@@ -154,9 +168,42 @@ function renderScan(meal, back) {
       else renderLabelForm(meal, code, back);
     } catch (e) {
       busy = false;
-      $('#msg').textContent = 'ค้นหาไม่สำเร็จ เช็กเน็ตแล้วลองใหม่';
+      fail('ค้นหาไม่สำเร็จ เช็กเน็ตแล้วลองใหม่');
     }
   };
+  const open = async () => {
+    stop();
+    const me = run;
+    $('#retry').hidden = true;
+    $('#msg').textContent = 'กำลังเปิดกล้อง…';
+    try {
+      const got = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      if (me !== run || v !== S.view || busy) return got.getTracks().forEach((t) => t.stop());
+      stream = got;
+      const video = document.createElement('video');
+      video.muted = video.playsInline = true;
+      video.style.cssText = 'display:block;width:100%;max-height:55vh;object-fit:cover';
+      video.srcObject = got;
+      $('#cam').appendChild(video);
+      await video.play();
+      await loadScanLib();
+      if (me !== run) return;
+      $('#msg').textContent = 'เล็งบาร์โค้ดให้เห็นทั้งอัน';
+      $('#shotl').hidden = false;
+      const tick = async () => {
+        if (me !== run || v !== S.view || busy) return;
+        let code = null;
+        try { if (video.readyState >= 2) code = await readBarcode(video); } catch { /* เฟรมนี้อ่านไม่ได้ ลองเฟรมถัดไป */ }
+        if (me !== run || v !== S.view || busy) return;
+        if (code) return found(code);
+        setTimeout(tick, 150);
+      };
+      tick();
+    } catch (e) {
+      if (me === run && !busy) fail(camError(e));
+    }
+  };
+  $('#retry').onclick = open;
   $('#back').onclick = () => { stop(); back(); };
   $('#cf').onsubmit = (e) => {
     e.preventDefault();
@@ -167,31 +214,20 @@ function renderScan(meal, back) {
   $('#shot').onchange = async (e) => {
     const file = e.target.files[0];
     e.target.value = '';
-    if (!file) return;
-    await stop();
+    if (!file || busy) return;
+    stop();
+    $('#retry').hidden = false;
     $('#msg').textContent = 'กำลังอ่านรูป…';
     try {
-      await loadScanLib();
-      found(await newReader('shotbox').scanFile(file, false));
-    } catch {
+      const code = await readBarcode(file);
+      if (v !== S.view) return;
+      if (code) return found(code);
       $('#msg').textContent = 'อ่านบาร์โค้ดจากรูปไม่ได้ ลองถ่ายใกล้ ๆ ให้ชัด หรือพิมพ์เลข';
+    } catch (err) {
+      fail(camError(err));
     }
   };
-  (async () => {
-    try {
-      await loadScanLib();
-      if (v !== S.view || busy) return;
-      cam = newReader('cam');
-      const mineCam = cam;
-      await cam.start({ facingMode: 'environment' }, { fps: 10, qrbox: (w, h) => ({ width: Math.round(w * 0.85), height: Math.round(h * 0.5) }) }, found);
-      if (cam !== mineCam || v !== S.view) { try { await mineCam.stop(); } catch { /* ปิดไปแล้ว */ } return; }
-      $('#msg').textContent = 'เล็งบาร์โค้ดให้อยู่ในกรอบ';
-    } catch {
-      cam = null;
-      if (v === S.view && $('#shotl')) $('#shotl').hidden = false;
-      if (v === S.view && $('#msg') && !busy) $('#msg').textContent = 'เปิดกล้องไม่ได้ ใช้ถ่ายรูปหรือพิมพ์เลขด้านล่างแทนได้';
-    }
-  })();
+  open();
 }
 
 // ค่าประมาณสำหรับสินค้าที่ไม่มีฉลากในมือ: [ชื่อ, หนึ่งครั้งคือ, แคล, โปรตีน, คาร์บ, ไขมัน, น้ำตาล, โซเดียม]
