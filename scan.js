@@ -230,6 +230,133 @@ function renderScan(meal, back) {
   open();
 }
 
+// สแกนสินค้ามาเป็นวัตถุดิบ: เปิดทับหน้าเดิม (ของที่กรอกไว้ไม่หาย) คืนสินค้า หรือ null ถ้ากดยกเลิก
+function scanIngredient() {
+  return new Promise((resolve) => {
+    const box = document.createElement('div');
+    box.id = 'scanover';
+    box.style.cssText = 'position:fixed;inset:0;z-index:1000;overflow-y:auto;background:#fffaf6;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px)';
+    box.innerHTML = `<div class="col" style="max-width:480px;margin:0 auto">
+      <div><button type="button" class="link" id="sx">‹ ยกเลิก</button></div><h1>สแกนวัตถุดิบ</h1>
+      <div class="card"><div id="scam" style="border-radius:16px;overflow:hidden"></div>
+        <span class="mute center" id="smsg">กำลังเปิดกล้อง…</span>
+        <button type="button" id="sretry" hidden>เปิดกล้องอีกครั้ง</button></div>
+      <label class="card">ถ่ายรูปบาร์โค้ดแทน<input id="sshot" type="file" accept="image/*"></label>
+      <form class="card" id="scf"><label>หรือพิมพ์เลขใต้บาร์โค้ด<input id="scode" inputmode="numeric" autocomplete="off" placeholder="เช่น 8852046011425"></label><button>ค้นหา</button></form>
+      <form class="card" id="sman" hidden><span class="mute">ยังไม่รู้จักสินค้านี้ กรอกตามฉลากได้เลย</span>
+        <label>ชื่อ<input name="name" required maxlength="60" placeholder="เช่น เต้าหู้ไข่"></label>
+        <label>พลังงานต่อ 1 ครั้ง (kcal)<input name="kcal" type="number" inputmode="decimal" step="any" min="0" max="5000" required></label>
+        <label>โปรตีนต่อ 1 ครั้ง (g)<input name="protein" type="number" inputmode="decimal" step="any" min="0" max="1000"></label>
+        <label>ไขมันต่อ 1 ครั้ง (g)<input name="fat" type="number" inputmode="decimal" step="any" min="0" max="1000"></label>
+        <button class="pri">ใช้สินค้านี้</button></form></div>`;
+    document.body.appendChild(box);
+    const el = (id) => box.querySelector('#' + id);
+    let stream = null, run = 0, busy = false, closed = false;
+    const stop = () => {
+      run++;
+      stream?.getTracks().forEach((t) => t.stop());
+      stream = null;
+      el('scam').textContent = '';
+    };
+    const close = (p) => {
+      if (closed) return;
+      closed = true;
+      clearInterval(watch);
+      stop();
+      box.remove();
+      resolve(p);
+    };
+    const view = S.view;
+    const watch = setInterval(() => { if (view !== S.view) close(null); }, 500);
+    const found = async (code) => {
+      if (busy || closed) return;
+      busy = true;
+      stop();
+      el('smsg').textContent = 'กำลังค้นหา ' + code + '…';
+      try {
+        const p = await findProduct(code);
+        if (closed) return;
+        if (p) return close(p);
+        el('smsg').textContent = 'ไม่เจอเลข ' + code + ' ในระบบ';
+        el('sman').hidden = false;
+        el('sman').scrollIntoView();
+      } catch {
+        el('smsg').textContent = 'ค้นหาไม่สำเร็จ เช็กเน็ตแล้วลองใหม่';
+      }
+      busy = false;
+      el('sretry').hidden = false;
+    };
+    const open = async () => {
+      stop();
+      const me = run;
+      el('sretry').hidden = true;
+      el('smsg').textContent = 'กำลังเปิดกล้อง…';
+      try {
+        const got = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+        if (me !== run || closed || busy) return got.getTracks().forEach((t) => t.stop());
+        stream = got;
+        const video = document.createElement('video');
+        video.muted = video.playsInline = true;
+        video.style.cssText = 'display:block;width:100%;max-height:45vh;object-fit:cover';
+        video.srcObject = got;
+        el('scam').appendChild(video);
+        await video.play();
+        await loadScanLib();
+        if (me !== run) return;
+        el('smsg').textContent = 'เล็งบาร์โค้ดให้เห็นทั้งอัน';
+        const tick = async () => {
+          if (me !== run || closed || busy) return;
+          let code = null;
+          try { if (video.readyState >= 2) code = await readBarcode(video); } catch { /* ลองเฟรมถัดไป */ }
+          if (me !== run || closed || busy) return;
+          if (code) return found(code);
+          setTimeout(tick, 150);
+        };
+        tick();
+      } catch (e) {
+        if (me !== run || closed || busy) return;
+        stop();
+        el('smsg').textContent = camError(e);
+        el('sretry').hidden = false;
+      }
+    };
+    el('sx').onclick = () => close(null);
+    el('sretry').onclick = open;
+    el('scf').onsubmit = (e) => {
+      e.preventDefault();
+      const code = el('scode').value.replace(/\s/g, '');
+      if (!/^\d{8,14}$/.test(code)) return toast('เลขบาร์โค้ดมี 8–14 หลัก');
+      found(code);
+    };
+    el('sshot').onchange = async (e) => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (!file || busy) return;
+      stop();
+      el('sretry').hidden = false;
+      el('smsg').textContent = 'กำลังอ่านรูป…';
+      try {
+        const code = await readBarcode(file);
+        if (code) return found(code);
+        el('smsg').textContent = 'อ่านบาร์โค้ดจากรูปไม่ได้ ลองถ่ายใกล้ ๆ ให้ชัด หรือพิมพ์เลข';
+      } catch (err) { el('smsg').textContent = camError(err); }
+    };
+    el('sman').onsubmit = (e) => {
+      e.preventDefault();
+      const f = e.target.elements;
+      close({ name: f.namedItem('name').value.trim() || 'สินค้า', serving: '1 ครั้ง', kcal: Number(f.kcal.value), protein: Number(f.protein.value) || 0, fat: Number(f.fat.value) || 0 });
+    };
+    open();
+  });
+}
+// สินค้า → วัตถุดิบในรูปแบบเดียวกับ INGREDIENTS · ช่องที่ 6 = ไม่รู้น้ำหนัก ให้นับเป็นครั้งอย่างเดียว
+function productIngredient(p) {
+  const m = /([\d.]+)\s*(g|กรัม|ml|มล)/i.exec(p.serving || '');
+  const grams = m && Number(m[1]) > 0 ? Number(m[1]) : 0;
+  const k = 100 / (grams || 100);
+  return [String(p.name).slice(0, 60), (Number(p.kcal) || 0) * k, (Number(p.protein) || 0) * k, (Number(p.fat) || 0) * k, [['ครั้ง', grams || 100]], !grams];
+}
+
 // ค่าประมาณสำหรับสินค้าที่ไม่มีฉลากในมือ: [ชื่อ, หนึ่งครั้งคือ, แคล, โปรตีน, คาร์บ, ไขมัน, น้ำตาล, โซเดียม]
 const ESTIMATES = {
   'เครื่องดื่ม': [

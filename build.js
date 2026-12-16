@@ -120,9 +120,22 @@ function starterRows(food) {
 // start = วัตถุดิบของครั้งก่อน เมื่อทำเมนูเดิมอีกครั้งแบบปรับสัดส่วน
 function renderBuild(name, done, back, start = []) {
   const all = Object.values(INGREDIENTS).flat();
+  const builtIn = all.length;
   const rows = start.map((r) => ({ ...r }));
   let image = null;
-  const unitsOf = (x) => (x[4][0]?.[0] === 'kcal' ? x[4] : [...x[4], ['กรัม', 1]]);
+  const unitsOf = (x) => (x[4][0]?.[0] === 'kcal' || x[5] ? x[4] : [...x[4], ['กรัม', 1]]);
+  // วัตถุดิบจากการสแกน เติมเข้ารายการให้เลือกได้ คืนลำดับใน all
+  const addScanned = (x) => {
+    let i = all.findIndex((y) => y[0] === x[0]);
+    if (i < 0) {
+      i = all.push(x) - 1;
+      const o = document.createElement('option');
+      o.value = i;
+      o.textContent = x[0];
+      $('#ing').prepend(o);
+    }
+    return i;
+  };
   page(`<button class="link" id="back">‹ กลับ</button><h1>สร้างเมนูเอง</h1>
     <label>ชื่อเมนู<input id="bn" maxlength="80" placeholder="เช่น ข้าวราดแกง" value="${esc(name)}"></label>
     <div class="col center" id="bpic"></div>
@@ -130,6 +143,7 @@ function renderBuild(name, done, back, start = []) {
     <div class="card center"><span class="big" id="bk"></span><span class="mute" id="bm"></span></div>
     <div class="card"><h2>ใส่อะไรบ้าง</h2><div id="rows" class="col"></div></div>
     <form class="card" id="af"><h2>เพิ่มวัตถุดิบ</h2>
+      <button type="button" id="bscan" style="display:flex;align-items:center;justify-content:center;gap:10px;background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700">${CAM}สแกนบาร์โค้ดวัตถุดิบ</button>
       <label>วัตถุดิบ<select id="ing">${Object.entries(INGREDIENTS).map(([g, list]) => `<optgroup label="${g}">${list.map((x) => `<option value="${all.indexOf(x)}">${x[0]}</option>`).join('')}</optgroup>`).join('')}</select></label>
       <div class="grid" style="--n:2"><label>จำนวน<input id="amt" type="text" inputmode="decimal" autocomplete="off" value="1"></label>
       <label>หน่วย<select id="unit"></select></label></div>
@@ -147,7 +161,7 @@ function renderBuild(name, done, back, start = []) {
     // แตะชื่อวัตถุดิบ = ดึงกลับมาที่ช่องกรอกเพื่อแก้จำนวน
     on('[data-fix]', (el) => {
       const i = Number(el.dataset.fix), r = rows[i];
-      const at = all.findIndex((x) => x[0] === r.ing);
+      const at = r.def ? addScanned(r.def) : all.findIndex((x) => x[0] === r.ing);
       if (at < 0) return;
       if (editing) rows.push(editing);
       editing = rows.splice(i, 1)[0];
@@ -175,9 +189,17 @@ function renderBuild(name, done, back, start = []) {
     const n = Number($('#amt').value.trim().replace(',', '.'));
     if (!(n > 0 && n <= 5000)) return toast('กรอกจำนวนเป็นตัวเลขมากกว่า 0');
     const k = (n * u[1]) / 100;
-    rows.push({ label: u[0] === 'kcal' ? 'อย่างอื่น' : `${x[0]} ${n} ${u[0]}`, kcal: x[1] * k, p: x[2] * k, f: x[3] * k, ing: x[0], unit: u[0], n });
+    rows.push({ label: u[0] === 'kcal' ? 'อย่างอื่น' : `${x[0]} ${n} ${u[0]}`, kcal: x[1] * k, p: x[2] * k, f: x[3] * k, ing: x[0], unit: u[0], n, ...(all.indexOf(x) >= builtIn ? { def: x } : {}) });
     editing = null;
     draw();
+  };
+  $('#bscan').onclick = async () => {
+    const p = await scanIngredient();
+    if (!p || !$('#ing')) return;
+    $('#ing').value = addScanned(productIngredient(p));
+    setUnits();
+    $('#amt').value = 1;
+    toast('เจอแล้ว เลือกจำนวน แล้วกด + ใส่ในเมนู');
   };
   $('#back').onclick = back;
   const showPic = () => {
