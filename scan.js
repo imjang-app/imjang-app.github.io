@@ -311,7 +311,7 @@ function renderProduct(meal, p, back) {
     <span class="mute">กินไปเท่าไร</span>${portionButtons()}
     <div class="row"><span class="grow">${all > 1 ? `หรือนับเป็นครั้ง (ทั้งหมด ${num(all)} ครั้ง)` : 'หรือปรับเอง'}</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
     ${whenFields(meal)}
-    <button class="pri" id="save">กินแล้ว บันทึกลงมื้อนี้</button>
+    <button class="pri" id="save">กินแล้ว บันทึกเลย</button>
     <button id="keep">ยังไม่ได้กิน เก็บเข้าคลังไว้ก่อน</button>
     ${canEdit ? '<button class="link" id="edit">แก้ค่า หรือใส่รูป</button>' : ''}`);
   newView();

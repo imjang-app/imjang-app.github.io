@@ -261,7 +261,7 @@ async function renderHome() {
   page(`${header('วันนี้', thDate(day) + ' · ' + esc(S.me.username))}
     <div class="card"><div id="big" class="col"></div><div class="dots">${[0, 1].map((i) => `<button class="plain" data-pg="${i}" aria-label="หน้า ${i + 1}" style="width:44px"><i></i></button>`).join('')}</div></div>
     <div class="card" id="todaylog" role="button" tabindex="0" style="cursor:pointer"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal ›</span></div>
-    ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div><div class="tiny">${MEALS[x.meal]}${times[x.id] ? ' · ' + esc(times[x.id]) + ' น.' : ''}</div></div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
+    ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div>${times[x.id] ? `<div class="tiny">${esc(times[x.id])} น.</div>` : ''}</div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
     <form class="card" id="wf"><div class="between"><h2>น้ำหนักวันนี้ (กก.)</h2><span class="tiny">${weightNote()}</span></div>
     <div class="row"><input id="kg" type="text" inputmode="decimal" autocomplete="off" aria-label="น้ำหนักวันนี้" placeholder="${esc(S.body.weight)}" value="${weights[day] ?? ''}" style="text-align:center;font-weight:600"><button class="pri" style="flex-shrink:0">บันทึก</button></div>
     <button type="button" class="link" data-back="progress">ดูกราฟความก้าวหน้า</button>
@@ -274,7 +274,7 @@ async function renderHome() {
   draw();
   on('[data-pg]', (el) => $('#big').scrollTo({ left: Number(el.dataset.pg) * pageWidth(), behavior: 'smooth' }));
   $('#big').onscroll = () => { homePage = Math.round($('#big').scrollLeft / pageWidth()); markDot(); };
-  $('#add').onclick = () => { S.day = day; go('diary'); };
+  $('#add').onclick = () => { S.day = today(); S.tab = 'diary'; drawNav(); window.scrollTo(0, 0); renderAdd(mealNow()); };
   if ($('#how')) $('#how').onclick = () => renderInstall(() => go('home'));
   $('#lib').onclick = () => go('library');
   if ($('#scale')) $('#scale').onclick = renderScale;
@@ -297,6 +297,8 @@ async function renderDiary() {
   const goal = target(S.body);
   const sum = (list) => list.reduce((a, x) => a + x.kcal, 0);
   const list = rows.filter((x) => x.day === day);
+  // เรียงตามเวลาที่กิน รายการที่ไม่มีเวลาอยู่ท้าย
+  const sorted = [...list].sort((x, y) => (times[x.id] || '99').localeCompare(times[y.id] || '99') || x.id - y.id);
   page(`${header('ไดอารี่', thDate(day, { weekday: 'long', day: 'numeric', month: 'long' }))}
     <div class="between"><button id="prev" aria-label="สัปดาห์ก่อน">‹</button><span class="mute">${thDate(start)} – ${thDate(addDays(start, 6))}</span><button id="next" aria-label="สัปดาห์ถัดไป">›</button></div>
     <div class="cal">${WD.map((w, i) => {
@@ -304,18 +306,14 @@ async function renderDiary() {
       const part = Math.min(1, sum(rows.filter((x) => x.day === d)) / goal);
       return `<button class="plain col center" data-day="${d}" style="gap:2px;border-radius:18px;${d === day ? 'background:var(--soft)' : ''}" aria-label="${thDate(d)}"><svg width="38" height="38" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" fill="var(--card)" style="stroke:var(--line)" stroke-width="5"/><circle cx="20" cy="20" r="16" fill="none" style="stroke:var(--acc)" stroke-width="5" stroke-dasharray="${part * 101} 101" transform="rotate(-90 20 20)"/><text x="20" y="25" text-anchor="middle" font-size="13" style="fill:var(--ink)">${w}</text></svg><b>${at(d).getDate()}</b></button>`;
     }).join('')}</div>
-    <div class="between"><h2>มื้ออาหาร</h2><span class="acc">${num(sum(list))} / ${num(goal)}</span></div>
-    <div class="card">${MEALS.map((m, i) => {
-      const items = list.filter((x) => x.meal === i);
-      return `<div class="col meal"><div class="row">${pic(MEALPIC[i], 40)}<h2 class="grow">อาหาร${m}</h2><b>${num(sum(items))}</b></div>
-      ${items.map((x) => `<div class="row" style="padding-left:48px;font-size:14px"><button class="plain row grow" data-edit="${x.id}" aria-label="แก้ ${esc(x.name)}" style="padding:0;min-width:0;text-align:left;font-size:14px;justify-content:flex-start;border-radius:0"><span class="grow" style="text-align:left">${esc(x.name)}${times[x.id] ? `<span class="tiny" style="display:block">${esc(times[x.id])} น.</span>` : ''}</span><span class="mute">${num(x.kcal)}</span><span class="acc" aria-hidden="true">›</span></button><button class="link" data-del="${x.id}" aria-label="ลบ ${esc(x.name)}">✕</button></div>`).join('')}
-      <button class="link" data-meal="${i}">+ บันทึกอาหาร</button></div>`;
-    }).join('')}</div>`);
+    <div class="between"><h2>ที่กินไป</h2><span class="acc">${num(sum(list))} / ${num(goal)}</span></div>
+    <button class="pri" id="addfood">+ บันทึกอาหาร</button>
+    <div class="card">${sorted.map((x) => `<div class="row" style="font-size:14px">${icon(foodByName(x.name), 40)}<button class="plain row grow" data-edit="${x.id}" aria-label="แก้ ${esc(x.name)}" style="padding:0;min-width:0;text-align:left;font-size:14px;justify-content:flex-start;border-radius:0"><span class="grow" style="text-align:left">${esc(x.name)}${times[x.id] ? `<span class="tiny" style="display:block">${esc(times[x.id])} น.</span>` : ''}</span><span class="mute">${num(x.kcal)}</span><span class="acc" aria-hidden="true">›</span></button><button class="link" data-del="${x.id}" aria-label="ลบ ${esc(x.name)}">✕</button></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>`);
   on('[data-day]', (el) => { S.day = el.dataset.day; renderDiary(); });
   $('#prev').onclick = () => { S.day = addDays(day, -7); renderDiary(); };
   $('#next').onclick = () => { S.day = addDays(day, 7); renderDiary(); };
   on('[data-del]', async (el) => { await q(db.from('food_logs').delete().eq('id', el.dataset.del)); renderDiary(); });
-  on('[data-meal]', (el) => renderAdd(Number(el.dataset.meal)));
+  $('#addfood').onclick = () => renderAdd(mealNow());
   on('[data-edit]', (el) => renderEditLog(list.find((x) => String(x.id) === el.dataset.edit)));
 }
 // เวลาที่กินของแต่ละรายการ เก็บใน kv แยกรายเดือน { id: 'HH:MM' }
@@ -343,7 +341,7 @@ async function renderEditLog(row) {
       <label>ชื่อ<input name="name" required maxlength="105" value="${esc(oldBase)}"></label>
       <div class="row"><span class="grow">จำนวน</span><button type="button" id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button type="button" id="p" aria-label="เพิ่มจำนวน">+</button></div>
       <label>แคลรวม (kcal)<input name="kcal" type="number" inputmode="numeric" min="0" max="10000" required value="${row.kcal}"></label>
-      <label>มื้อ<select name="meal">${MEALS.map((t, i) => `<option value="${i}" ${i === row.meal ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <input type="hidden" name="meal" value="${row.meal}">
       <label>กินตอนกี่โมง<input name="time" type="time" value="${oldTime}"></label>
       <button class="pri">บันทึกการแก้ไข</button></form>`);
   newView();
@@ -385,7 +383,7 @@ async function renderEditLog(row) {
 }
 
 function renderAdd(meal) {
-  page(`<button class="link" id="back">‹ ไดอารี่</button><h1>อาหาร${MEALS[meal]}</h1>
+  page(`<button class="link" id="back">‹ ไดอารี่</button><h1>บันทึกอาหาร</h1>
     <input id="s" type="search" placeholder="พิมพ์ชื่อเมนู เช่น กระเพรา" aria-label="พิมพ์ชื่อเมนู">
     <button id="scan">สแกนบาร์โค้ดสินค้า</button>
     <button id="build">+ สร้างเมนูเอง (ใส่วัตถุดิบ คิดแคลให้)</button>
@@ -476,7 +474,7 @@ function whenFields(meal) {
   const time = S.day === today() ? timeNow() : '';
   const pick = time ? mealAt(time) : meal;
   return `<label>กินตอนกี่โมง<input id="time" type="time" value="${time}"></label>
-    <label>มื้อ<select id="meal">${MEALS.map((m, i) => `<option value="${i}" ${i === pick ? 'selected' : ''}>${m}</option>`).join('')}</select></label>`;
+    <input type="hidden" id="meal" value="${pick}">`;
 }
 function bindWhen() { $('#time').oninput = () => { if ($('#time').value) $('#meal').value = String(mealAt($('#time').value)); }; }
 function renderLibrary() {
