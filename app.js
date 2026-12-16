@@ -471,7 +471,7 @@ function renderAdd(meal) {
     const list = text ? suggest(text) : allFoods().filter((f) => ['โจ๊กหมูใส่ไข่', 'กะเพราหมูสับ', 'ไข่ต้ม', 'กล้วยหอม'].includes(f.n));
     $('#res').className = 'card';
     $('#res').innerHTML = `<span class="mute">${text ? (list.length ? 'ใกล้เคียง' : 'ไม่พบในคลัง') : 'กินบ่อย'}</span>
-      ${list.map((f, i) => `<button class="row left" data-i="${i}">${foodPic(f, 36)}<span class="grow" style="text-align:left">${esc(f.n)}</span><span class="mute">${num(f.k)}</span></button>`).join('')}
+      ${list.map((f, i) => `<button class="row left" data-i="${i}">${foodPic(f, 36)}<span class="grow" style="text-align:left">${esc(f.n)}</span><span class="mute">${num(f.k)}${servOf(f.n) ? ' kcal' + perText(f) : ''}</span></button>`).join('')}
       ${text ? '<button id="new">+ เพิ่มเป็นเมนูใหม่</button>' : ''}`;
     $$('[data-i]').forEach((b) => { b.onclick = () => renderChosen(meal, list[b.dataset.i]); });
     if ($('#new')) $('#new').onclick = () => renderNewFood(text, (f) => renderChosen(meal, f), () => renderAdd(meal));
@@ -483,19 +483,20 @@ const ingButton = (id, text) => `<button type="button" id="${id}" style="display
 function renderChosen(meal, food) {
   if (food.prod) return renderProduct(meal, food.prod, () => go('library'));
   const drink = CATS[food.c] === 'เครื่องดื่ม';
-  const tops = CATS[food.c] === 'ของว่าง' ? [] : drink ? DRINK_TOPPINGS : TOPPINGS;
+  const serv = servOf(food.n);
+  const tops = serv || CATS[food.c] === 'ของว่าง' ? [] : drink ? DRINK_TOPPINGS : TOPPINGS;
   const count = tops.map(() => 0);
   let qty = 1;
   const mineRow = food.once ? null : S.own.find((x) => x.name === food.n);
   const total = () => Math.round((food.k + tops.reduce((a, t, i) => a + t[1] * count[i], 0)) * qty);
   page(`<button class="link" id="back">‹ เลือกใหม่</button>
-    <div class="card center"><div id="fpic">${foodPic(food, photoOf(food) ? 140 : 72)}</div><h2>${esc(food.n)}</h2><span class="big" id="k"></span>${mineRow ? `<label class="link" style="display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;min-height:44px;cursor:pointer">${CAM}${photoOf(food) ? 'เปลี่ยนรูปเมนู' : 'ถ่ายรูป / แนบรูปเมนู'}<input id="fphoto" type="file" accept="image/*" hidden></label>` : ''}</div>
-    ${mineRow ? ingButton('again', 'ครั้งนี้ใส่ไม่เท่าเดิม ปรับวัตถุดิบ') : ''}
-    ${food.menu ? ingButton('fork', 'ของฉันใส่ไม่เท่านี้ ปรับวัตถุดิบ') : ''}
+    <div class="card center"><div id="fpic">${foodPic(food, photoOf(food) ? 140 : 72)}</div><h2>${esc(food.n)}</h2><span class="big" id="k"></span>${serv ? `<span class="mute">ฉลากบอก <b>${num(food.k)} kcal ต่อ ${num(serv[0])} ${serv[1]}</b></span>` : ''}${mineRow ? `<label class="link" style="display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;min-height:44px;cursor:pointer">${CAM}${photoOf(food) ? 'เปลี่ยนรูปเมนู' : 'ถ่ายรูป / แนบรูปเมนู'}<input id="fphoto" type="file" accept="image/*" hidden></label>` : ''}</div>
+    ${mineRow && !serv ? ingButton('again', 'ครั้งนี้ใส่ไม่เท่าเดิม ปรับวัตถุดิบ') : ''}
+    ${food.menu && !serv ? ingButton('fork', 'ของฉันใส่ไม่เท่านี้ ปรับวัตถุดิบ') : ''}
     ${!mineRow && !food.once && !drink && FOODS.some((x) => x.n === food.n) ? ingButton('custom', 'ทำเอง? แก้หรือเพิ่มวัตถุดิบ') : ''}
     ${tops.length ? `<span class="mute">ท็อปปิ้ง (แตะซ้ำได้ 2)</span><div id="tops" style="display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain">${tops.map((t, i) => `<button class="tile" data-t="${i}" style="flex:0 0 auto;white-space:nowrap;padding:10px 16px"></button>`).join('')}</div>` : ''}
-    <span class="mute">กินไปเท่าไร</span>${portionButtons()}
-    <div class="row"><span class="grow">หรือปรับเอง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
+    ${serv ? `<label>กินไปกี่${serv[1] === 'มล.' ? ' มล.' : 'กรัม'}<input id="grams" type="number" step="any" min="0" inputmode="decimal" value="${serv[0]}"></label>` : `<span class="mute">กินไปเท่าไร</span>${portionButtons()}`}
+    <div class="row"><span class="grow">${serv ? 'หรือนับเป็นหน่วยบริโภค' : 'หรือปรับเอง'}</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
     ${whenFields(meal)}
     <button class="pri" id="save">บันทึก</button>
     ${food.menu && S.me.is_owner ? '<button type="button" class="link" id="unshare">เลิกแชร์ให้ทุกคน (เจ้าของแอป)</button>' : ''}
@@ -539,7 +540,8 @@ function renderChosen(meal, food) {
   };
   const draw = () => {
     $('#k').textContent = num(total()) + ' kcal';
-    $('#q').textContent = qty;
+    $('#q').textContent = Math.round(qty * 100) / 100;
+    if (serv && document.activeElement !== $('#grams')) $('#grams').value = Math.round(qty * serv[0] * 10) / 10;
     markPortion(qty);
     $$('[data-t]').forEach((b) => {
       const i = Number(b.dataset.t);
@@ -550,10 +552,13 @@ function renderChosen(meal, food) {
   draw();
   $('#back').onclick = () => renderAdd(meal);
   $('#m').onclick = () => { qty = Math.max(0.25, qty - (qty <= 1 ? 0.25 : 0.5)); draw(); };
-  $('#p').onclick = () => { qty = Math.min(5, qty + (qty < 1 ? 0.25 : 0.5)); draw(); };
+  $('#p').onclick = () => { qty = Math.min(serv ? 100 : 5, qty + (qty < 1 ? 0.25 : 0.5)); draw(); };
+  if (serv) $('#grams').oninput = () => { qty = Math.round((Math.max(0, Number($('#grams').value) || 0) / serv[0]) * 1000) / 1000; draw(); };
   on('[data-part]', (el) => { qty = Number(el.dataset.part); draw(); });
   $$('[data-t]').forEach((b) => { b.onclick = () => { const i = b.dataset.t; count[i] = (count[i] + 1) % 3; draw(); }; });
   $('#save').onclick = async () => {
+    if (!(qty > 0)) return toast('ใส่ปริมาณที่กินก่อน');
+    if (total() > 10000) return toast('เกิน 10,000 kcal ลองเช็กปริมาณอีกที');
     $('#save').disabled = true;
     const extra = tops.map((t, i) => (count[i] ? `${t[0]}${count[i] > 1 ? '×' + count[i] : ''}` : '')).filter(Boolean);
     const name = (food.n + (extra.length ? ' + ' + extra.join(', ') : '') + (qty !== 1 ? ` (×${qty})` : '')).slice(0, 120);
@@ -622,7 +627,7 @@ function renderLibrary() {
     const mineCat = S.cat === CATS.length;
     const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => ((a.c < 0 || a.prod ? 0 : 1) - (b.c < 0 || b.prod ? 0 : 1)) || addedAt(b) - addedAt(a)); // ที่เพิ่มกันเองขึ้นก่อน
     $$('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === S.cat));
-    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${(f.prod && f.c !== -1) || f.menu ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
+    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${perText(f)}${(f.prod && f.c !== -1) || f.menu ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
     on('[data-f]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f]); });
   };
   $('#s').oninput = show;
@@ -780,7 +785,7 @@ async function start(user, skipIntro = false) {
   S.user = user;
   S.me = await q(db.from('profiles').select('*').eq('id', user.id).single());
   await q(db.from('profiles').update({ last_seen: today() }).eq('id', user.id));
-  [S.hidden, S.myNU] = await Promise.all([kvGet('hidden', []), kvGet('mynu', {})]);
+  [S.hidden, S.myNU, S.myServ] = await Promise.all([kvGet('hidden', []), kvGet('mynu', {}), kvGet('myserv', {})]);
   const [body, own, extra, look, diet, myPF] = await Promise.all([q(mine('body')), q(mine('foods').order('id')), kvGet('extra', {}), kvGet('look', null), kvGet('diet', { lift: false }), kvGet('myfoods', {})]);
   S.myPF = myPF;
   S.added = await kvGet('added', {});

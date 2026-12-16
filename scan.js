@@ -440,20 +440,39 @@ function bindLabel(form, after = () => {}) {
     }
   };
 }
+// หนึ่งหน่วยบริโภคของสินค้าที่เพิ่มจากฉลาก: [จำนวน, 'กรัม' | 'มล.'] หรือ null
+function servOf(name) {
+  const v = S.myServ?.[name] || (S.menus || []).find((m) => m.name === name)?.items?.[0]?.serv;
+  return Array.isArray(v) && Number(v[0]) > 0 && ['กรัม', 'มล.'].includes(v[1]) ? [Number(v[0]), v[1]] : null;
+}
+const perText = (f) => { const v = servOf(f.n); return v ? ` / ${num(v[0])} ${v[1]}` : ''; };
 // สินค้าไม่มีบาร์โค้ด: ถ่ายฉลาก ตรวจตัวเลข ตั้งชื่อ แล้วเก็บเป็นเมนู
 function renderLabelFood(meal, back) {
   const field = (k, label, required) => `<label>${label}<input name="${k}" type="number" step="any" min="0" max="${k === 'kcal' ? 5000 : 100000}" inputmode="decimal" ${required ? 'required' : ''}></label>`;
   page(`<button class="link" id="back">‹ กลับ</button><h1>ถ่ายฉลากโภชนาการ</h1>
     ${labelPicker()}
     <form class="card" id="of"><label>ชื่อสินค้า<input name="name" required maxlength="80" placeholder="เช่น หมูกระจก"></label>
-      <h2 id="per">ค่าต่อหนึ่งหน่วยบริโภค</h2>
+      <div class="grid" style="--n:2"><label>1 หน่วยบริโภค เท่ากับ<input name="size" type="number" step="any" min="0" max="5000" inputmode="decimal" placeholder="เช่น 10"></label><label>หน่วย<select name="unit"><option>กรัม</option><option>มล.</option></select></label></div>
+      <span class="mute" id="sizehint"></span>
+      <h2>ค่าต่อหนึ่งหน่วยบริโภค</h2>
       <div class="grid">${field('kcal', 'พลังงาน (kcal)', true)}${field('protein', 'โปรตีน (g)')}${field('carb', 'คาร์บ (g)')}${field('fat', 'ไขมัน (g)')}${field('sugar', 'น้ำตาล (g)')}${field('sodium', 'โซเดียม (mg)')}${field('chol', 'คอเลสเตอรอล (mg)')}${field('fiber', 'ใยอาหาร (g)')}</div>
       <span class="mute">ช่องไหนฉลากไม่มี เว้นว่างไว้ได้</span>
       <button class="pri">บันทึกสินค้านี้</button></form>`);
   newView();
   $('#back').onclick = back;
   const form = $('#of');
-  bindLabel(form.elements, (got) => { $('#per').textContent = 'ค่าต่อหนึ่งหน่วยบริโภค' + (got.serving ? ` (${got.serving})` : ''); });
+  const hint = () => {
+    const f = form.elements, g = Number(f.namedItem('size').value), k = Number(f.namedItem('kcal').value), u = f.namedItem('unit').value;
+    $('#sizehint').textContent = g > 0 && k > 0 ? `แอปจะขึ้นว่า ${num(k)} kcal ต่อ ${num(g)} ${u} (100 ${u} = ${num(Math.round((k * 100) / g))} kcal)` : 'ดูบนฉลากตรง “หนึ่งหน่วยบริโภค” จะได้รู้ว่าแคลนี้ต่อกี่กรัม';
+  };
+  form.oninput = hint;
+  hint();
+  bindLabel(form.elements, (got) => {
+    const m = /^([\d.]+) (กรัม|มล\.)$/.exec(got.serving || '');
+    form.elements.namedItem('size').value = m ? m[1] : '';
+    if (m) form.elements.namedItem('unit').value = m[2];
+    hint();
+  });
   form.onsubmit = async (e) => {
     e.preventDefault();
     const f = form.elements, n = (k) => Math.round((Number(f.namedItem(k).value) || 0) * 10) / 10;
@@ -474,8 +493,13 @@ function renderLabelFood(meal, back) {
         S.myNU = { ...(await kvGet('mynu', {})), [name]: nu };
         await kvSet('mynu', S.myNU);
       }
+      const serv = n('size') > 0 ? [n('size'), f.namedItem('unit').value] : null;
+      if (serv) {
+        S.myServ = { ...(await kvGet('myserv', {})), [name]: serv };
+        await kvSet('myserv', S.myServ);
+      }
       await markAdded(name);
-      if (name === typed) await offerShare(name, kcal, n('protein'), n('fat'), [{ label: `${name} 1 หน่วยบริโภค`, kcal, p: n('protein'), f: n('fat'), nu }]);
+      if (name === typed) await offerShare(name, kcal, n('protein'), n('fat'), [{ label: `${name} 1 หน่วยบริโภค`, kcal, p: n('protein'), f: n('fat'), nu, serv }]);
       renderChosen(meal, { n: name, k: kcal, c: -1, i: 'smile', g: '' });
     } catch {
       btn.disabled = false;
