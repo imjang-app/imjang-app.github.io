@@ -447,10 +447,33 @@ function servOf(name) {
 }
 const perText = (f) => { const v = servOf(f.n); return v ? ` / ${num(v[0])} ${v[1]}` : ''; };
 // สินค้าไม่มีบาร์โค้ด: ถ่ายฉลาก ตรวจตัวเลข ตั้งชื่อ แล้วเก็บเป็นเมนู
-function renderLabelFood(meal, back) {
+// ถาม AI ว่าเมนูนี้กี่แคล แล้วเปิดฟอร์มที่เติมค่าไว้ให้ตรวจก่อนบันทึก
+async function askAi(text, meal, back) {
+  page(`<button class="link" id="back">‹ กลับ</button><div class="card center"><span class="big">✨</span><h2>กำลังถาม AI…</h2><span class="mute" id="aimsg" role="status">${esc(text)}</span></div>`);
+  newView();
+  const view = S.view;
+  $('#back').onclick = back;
+  let why = 'ถามไม่สำเร็จ เช็กเน็ตแล้วลองใหม่';
+  try {
+    const { data, error } = await db.functions.invoke('askfood', { body: { q: text } });
+    if (error) {
+      const code = (await error.context?.json?.().catch(() => null))?.error;
+      why = { no_key: 'AI ยังไม่ได้เปิดใช้ (รอเจ้าของแอปใส่รหัส)', busy: 'โควตา AI ฟรีเต็มชั่วคราว ลองใหม่อีกสักพัก', login: 'เข้าสู่ระบบใหม่ก่อน แล้วลองอีกครั้ง' }[code] || why;
+      throw error;
+    }
+    if (view !== S.view) return;
+    if (!data?.found) { why = `AI ไม่คิดว่า “${text}” เป็นอาหารหรือเครื่องดื่ม ลองพิมพ์ชื่อให้ชัดขึ้น`; throw new Error('not food'); }
+    renderLabelFood(meal, back, { ...data, name: text });
+  } catch {
+    if (view !== S.view || !$('#aimsg')) return;
+    $('#aimsg').textContent = why;
+    $('#app h2').textContent = 'ยังตอบไม่ได้';
+  }
+}
+function renderLabelFood(meal, back, ai = null) {
   const field = (k, label, required) => `<label>${label}<input name="${k}" type="number" step="any" min="0" max="${k === 'kcal' ? 5000 : 100000}" inputmode="decimal" ${required ? 'required' : ''}></label>`;
-  page(`<button class="link" id="back">‹ กลับ</button><h1>ถ่ายฉลากโภชนาการ</h1>
-    ${labelPicker()}
+  page(`<button class="link" id="back">‹ กลับ</button><h1>${ai ? '✨ AI ประมาณให้' : 'ถ่ายฉลากโภชนาการ'}</h1>
+    ${ai ? '<span class="mute center">ตัวเลขนี้ AI เดา อาจผิดได้ แก้ได้ก่อนกดบันทึก</span>' : labelPicker()}
     <form class="card" id="of"><label>ชื่อสินค้า<input name="name" required maxlength="80" placeholder="เช่น หมูกระจก"></label>
       <div class="grid" style="--n:2"><label>1 หน่วยบริโภค เท่ากับ<input name="size" type="number" step="any" min="0" max="5000" inputmode="decimal" placeholder="เช่น 10"></label><label>หน่วย<select name="unit"><option>กรัม</option><option>มล.</option></select></label></div>
       <span class="mute" id="sizehint"></span>
@@ -466,8 +489,19 @@ function renderLabelFood(meal, back) {
     $('#sizehint').textContent = g > 0 && k > 0 ? `แอปจะขึ้นว่า ${num(k)} kcal ต่อ ${num(g)} ${u} (100 ${u} = ${num(Math.round((k * 100) / g))} kcal)` : 'ดูบนฉลากตรง “หนึ่งหน่วยบริโภค” จะได้รู้ว่าแคลนี้ต่อกี่กรัม';
   };
   form.oninput = hint;
+  if (ai) {
+    ['name', 'kcal', 'protein', 'carb', 'fat', 'sugar', 'sodium', 'chol', 'fiber'].forEach((k) => {
+      const v = ai[k];
+      if (k === 'name') form.elements.namedItem(k).value = String(v).slice(0, 80);
+      else if (Number.isFinite(v) && v >= 0) form.elements.namedItem(k).value = Math.round(v * 10) / 10;
+    });
+    if (ai.size > 0) {
+      form.elements.namedItem('size').value = Math.round(ai.size);
+      form.elements.namedItem('unit').value = ai.unit === 'ml' ? 'มล.' : 'กรัม';
+    }
+  }
   hint();
-  bindLabel(form.elements, (got) => {
+  if (!ai) bindLabel(form.elements, (got) => {
     const m = /^([\d.]+) (กรัม|มล\.)$/.exec(got.serving || '');
     form.elements.namedItem('size').value = m ? m[1] : '';
     if (m) form.elements.namedItem('unit').value = m[2];
