@@ -414,8 +414,21 @@ async function readLabel(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 // ปุ่มถ่ายฉลาก + เติมค่าที่อ่านได้ลงช่องในฟอร์ม (ช่องตั้งชื่อตาม kcal, protein, carb, fat, sugar, sodium)
+// ภาพตัวอย่าง ให้รู้ว่า "ตารางโภชนาการ" คือส่วนไหนของซอง
+const labelRows = [['หนึ่งหน่วยบริโภค', '30 กรัม'], ['พลังงานทั้งหมด', '150 kcal'], ['ไขมันทั้งหมด', '8 ก.'], ['คอเลสเตอรอล', '0 มก.'], ['โปรตีน', '2 ก.'], ['คาร์โบไฮเดรต', '18 ก.'], ['ใยอาหาร', '1 ก.'], ['น้ำตาล', '5 ก.'], ['โซเดียม', '120 มก.']];
+const labelExample = () => `<div class="card" id="ocreg" style="gap:8px"><b class="center">ตารางโภชนาการคือตรงนี้ (ดูหลังซองหรือข้างกล่อง)</b>
+  <svg viewBox="0 0 300 330" role="img" aria-label="ตัวอย่างหลังซองขนม มีกรอบสีแดงล้อมตารางข้อมูลโภชนาการ" style="width:100%;max-width:290px;height:auto;margin:auto;display:block;font-family:inherit">
+    <rect x="12" y="4" width="276" height="322" rx="18" fill="#ffe08a" stroke="#3b1512" stroke-width="2.5"/>
+    <text x="150" y="32" text-anchor="middle" font-size="14" font-weight="700" fill="#3b1512">ด้านหลังซองขนม</text>
+    <rect x="48" y="52" width="204" height="234" fill="#fff" stroke="#222" stroke-width="1.5"/>
+    <text x="150" y="76" text-anchor="middle" font-size="15" font-weight="700" fill="#111">ข้อมูลโภชนาการ</text>
+    ${labelRows.map(([a, b], i) => `<line x1="56" x2="244" y1="${88 + i * 21}" y2="${88 + i * 21}" stroke="#999"/><text x="58" y="${104 + i * 21}" font-size="11.5" fill="#111">${a}</text><text x="242" y="${104 + i * 21}" text-anchor="end" font-size="11.5" font-weight="700" fill="#111">${b}</text>`).join('')}
+    <rect x="34" y="40" width="232" height="258" rx="14" fill="none" stroke="#d62233" stroke-width="4" stroke-dasharray="12 7"/>
+    <text x="150" y="317" text-anchor="middle" font-size="14" font-weight="700" fill="#d62233">ถ่ายให้เห็นทั้งกรอบแดง</text>
+  </svg>
+  <span class="mute center">ถ่ายใกล้ ๆ ให้ตรง ตัวหนังสือชัด ไม่มีแสงสะท้อน<br>ถ้าซองไม่มีตารางนี้ ให้กลับไปกด “ถาม AI ว่ากี่แคล”</span></div>`;
 const labelPicker = () => `<label id="ocrl" style="display:flex;flex-direction:row;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:0 14px;border-radius:26px;background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700;cursor:pointer">${CAM}ถ่ายตารางโภชนาการ ให้แอปอ่านให้<input id="ocrf" type="file" accept="image/*" hidden></label>
-  <span class="mute center" id="ocrmsg" role="status"></span><div class="center" id="ocrpic"></div>`;
+  <span class="mute center" id="ocrmsg" role="status"></span><div class="center" id="ocrpic"></div>${labelExample()}`;
 function bindLabel(form, after = () => {}) {
   let shown = null;
   $('#ocrf').onchange = async (e) => {
@@ -424,6 +437,7 @@ function bindLabel(form, after = () => {}) {
     if (!file) return;
     const msg = $('#ocrmsg');
     msg.textContent = 'กำลังอ่านฉลาก… (ครั้งแรกนานหน่อย)';
+    if ($('#ocreg')) $('#ocreg').style.display = 'none';
     if (shown) URL.revokeObjectURL(shown);
     shown = URL.createObjectURL(file);
     $('#ocrpic').innerHTML = `<img src="${shown}" alt="รูปฉลากที่ถ่าย" style="max-width:100%;border-radius:16px">`;
