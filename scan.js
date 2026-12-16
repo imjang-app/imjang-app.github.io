@@ -36,6 +36,48 @@ async function findProduct(code) {
   } catch { return null; }
 }
 
+// ค้นด้วยชื่อจากหลายเว็บ (ฐานข้อมูลเป็นภาษาอังกฤษ จึงแปลงชื่อไทยที่เจอบ่อยให้)
+const THAI_BRANDS = [[/[เแ]ป[๊็]?ปซี่|เป๊บซี่/, 'pepsi'], [/โค้?ก/, 'coca cola'], [/สไปร[ทต]/, 'sprite'], [/แฟนต้า/, 'fanta'], [/มาม่า/, 'mama'], [/เลย์/, 'lays'], [/โอรีโอ/, 'oreo'], [/คิทแคท/, 'kitkat'], [/ไมโล/, 'milo'], [/โอวัลติน/, 'ovaltine'], [/พริงเกิล/, 'pringles'], [/เรดบูล|กระทิงแดง/, 'red bull']];
+function toProduct(source, name, amount, unit, per100) {
+  const grams = amount > 0 && amount <= 2000 ? amount : 100;
+  const at = (v, digits = 10) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round((Number(v) * grams * digits) / 100) / digits);
+  return {
+    source, name, serving: `${Math.round(grams)} ${unit === 'ml' ? 'มล.' : 'กรัม'}`,
+    kcal: at(per100.kcal, 1), protein: at(per100.protein) ?? 0, carb: at(per100.carb) ?? 0, fat: at(per100.fat) ?? 0, sugar: at(per100.sugar), sodium: at(per100.sodium, 1),
+  };
+}
+async function searchByName(text) {
+  let term = text.trim();
+  const brand = THAI_BRANDS.find(([re]) => re.test(term));
+  if (brand) term = brand[1];
+  const get = async (url) => {
+    const r = await fetch(url, { signal: AbortSignal.timeout(9000) });
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  };
+  const off = get(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(term)}&page_size=12&fields=product_name,serving_size,nutriments`).then((d) => (d.hits || [])
+    .filter((h) => h.product_name && h.nutriments?.['energy-kcal_100g'] != null)
+    .map((h) => {
+      const m = /([\d.]+)\s*(ml|g)\b/i.exec(h.serving_size || '');
+      const n = h.nutriments;
+      return toProduct('Open Food Facts', String(h.product_name), m ? Number(m[1]) : 100, m?.[2].toLowerCase(), {
+        kcal: n['energy-kcal_100g'], protein: n.proteins_100g, carb: n.carbohydrates_100g, fat: n.fat_100g, sugar: n.sugars_100g, sodium: n.sodium_100g == null ? null : n.sodium_100g * 1000,
+      });
+    }).slice(0, 6));
+  // DEMO_KEY เป็นกุญแจสาธารณะของ USDA จำกัดจำนวนครั้งต่อชั่วโมง ถ้าเต็มก็ใช้ผลจากอีกเว็บ
+  const usda = get(`https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&dataType=Branded&pageSize=6&query=${encodeURIComponent(term)}`).then((d) => (d.foods || [])
+    .map((f) => {
+      const v = (id) => f.foodNutrients?.find((x) => x.nutrientId === id)?.value;
+      if (v(1008) == null) return null;
+      return toProduct('USDA', String(f.description), Number(f.servingSize), /^ml/i.test(f.servingSizeUnit || '') ? 'ml' : 'g', {
+        kcal: v(1008), protein: v(1003), carb: v(1005), fat: v(1004), sugar: v(2000), sodium: v(1093),
+      });
+    }).filter(Boolean));
+  const done = await Promise.allSettled([off, usda]);
+  if (done.every((x) => x.status === 'rejected')) throw new Error('offline');
+  return done.flatMap((x) => x.value || []).filter((x) => x.kcal >= 0 && x.kcal <= 5000);
+}
+
 // done(code) เมื่ออ่านบาร์โค้ดได้
 function renderScan(meal, back) {
   page(`<button class="link" id="back">‹ กลับ</button><h1>สแกนบาร์โค้ด</h1>
@@ -140,6 +182,8 @@ function renderLabelForm(meal, code, back, old = null) {
   page(`<button class="link" id="back">‹ สแกนใหม่</button><h1>${old ? 'แก้ค่าสินค้า' : 'ยังไม่รู้จักสินค้านี้'}</h1>
     <form class="card" id="lf"><span class="mute">บาร์โค้ด ${esc(code)} · กรอกตามฉลากครั้งเดียว ครั้งหน้าคุณหรือเพื่อนสแกนจะขึ้นเลย</span>
       <label>ชื่อสินค้า<input name="name" required maxlength="80" placeholder="เช่น เป๊ปซี่" value="${esc(b.name || '')}"></label>
+      <button type="button" id="web">ค้นค่าจากชื่อนี้ในเว็บ</button>
+      <div id="hits" class="col" style="gap:6px"></div>
       <label>เป็นอะไร<select name="type" required><option value="">เลือกประเภท</option>${Object.keys(ESTIMATES).map((t) => `<option ${t === productType(old?.serving) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label id="estl" hidden>ไม่รู้ค่า? เลือกอันที่ใกล้ที่สุด แอปใส่ค่าประมาณให้<select id="est"></select></label>
       <input name="serving" type="hidden" value="${esc(b.serving || '1 ครั้ง')}">
@@ -159,6 +203,30 @@ function renderLabelForm(meal, code, back, old = null) {
   };
   form.type.onchange = offer;
   offer();
+  $('#web').onclick = async () => {
+    const text = form.namedItem('name').value.trim();
+    if (!text) return toast('พิมพ์ชื่อสินค้าก่อน เช่น Pepsi');
+    $('#web').disabled = true;
+    $('#hits').innerHTML = '<span class="mute">กำลังค้นหา…</span>';
+    try {
+      const list = await searchByName(text);
+      if (!$('#hits')) return;
+      $('#hits').innerHTML = list.length
+        ? `<span class="mute">แตะอันที่ใกล้ที่สุด แล้วเช็กตัวเลขกับฉลาก (สูตรต่างประเทศอาจไม่เท่าของไทย)</span>${list.map((x, i) => `<button type="button" class="col" data-hit="${i}" style="gap:0;padding:8px 14px;align-items:flex-start;text-align:left;height:auto"><b>${esc(x.name)}</b><span class="tiny">${esc(x.serving)} · ${num(x.kcal)} kcal · ${x.source}</span></button>`).join('')}`
+        : '<span class="mute">ไม่เจอ ลองพิมพ์ชื่อเป็นภาษาอังกฤษ เช่น Pepsi, Lays, Oreo</span>';
+      on('[data-hit]', (el) => {
+        const x = list[el.dataset.hit];
+        ['serving', 'kcal', 'protein', 'carb', 'fat', 'sugar', 'sodium'].forEach((k) => { form[k].value = x[k] ?? ''; });
+        form.servings.value = 1;
+        form.rough.checked = true;
+        $('#hits').innerHTML = `<span class="mute">ใส่ค่าจาก ${esc(x.name)} (${x.source}) แล้ว เช็กตัวเลขด้านล่างก่อนบันทึก</span>`;
+      });
+    } catch {
+      if ($('#hits')) $('#hits').innerHTML = '<span class="mute">ค้นไม่สำเร็จ เช็กเน็ตแล้วลองใหม่</span>';
+    } finally {
+      if ($('#web')) $('#web').disabled = false;
+    }
+  };
   $('#est').onchange = () => {
     const x = ESTIMATES[form.type.value][$('#est').value];
     if (!x || $('#est').value === '') return;
