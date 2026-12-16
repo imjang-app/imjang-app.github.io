@@ -16,18 +16,41 @@ const newReader = (id) => new Html5Qrcode(id, {
   formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8, Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E],
 });
 
+// รูปสินค้า: รับเฉพาะรูปที่ถ่ายในแอป (ย่อแล้ว) หรือรูปจาก Open Food Facts
+const safeImage = (s) => (typeof s === 'string' && (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s) || /^https:\/\/images\.openfoodfacts\.org\/[^\s"'<>]+$/.test(s)) ? s : null);
+const foodPic = (f, size) => (safeImage(f.prod?.image)
+  ? `<img src="${esc(f.prod.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:${size}px;height:${size}px;object-fit:cover;border-radius:${Math.round(size / 4)}px;background:#fff;flex-shrink:0">`
+  : icon(f, size));
+async function shrinkPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, 400 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.7);
+  } finally { URL.revokeObjectURL(url); }
+}
+
 async function findProduct(code) {
   const rows = await q(db.from('barcodes').select('*').eq('code', code));
   if (rows[0]) return rows[0];
   try {
-    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_th,serving_size,serving_quantity,product_quantity,nutriments`, { signal: AbortSignal.timeout(8000) });
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=image_front_small_url,product_name,product_name_th,serving_size,serving_quantity,product_quantity,nutriments`, { signal: AbortSignal.timeout(8000) });
     const p = (await r.json()).product;
     const n = p?.nutriments;
     if (!n || n['energy-kcal_100g'] == null) return null;
     const grams = Number(p.serving_quantity) || 100;
     const val = (k, times = 1) => (n[k + '_100g'] == null ? null : Math.round(n[k + '_100g'] * grams * times) / 100);
     return {
-      code, name: (p.product_name_th || p.product_name || 'สินค้า ' + code).slice(0, 80),
+      code, image: safeImage(p.image_front_small_url), name: (p.product_name_th || p.product_name || 'สินค้า ' + code).slice(0, 80),
       serving: Number(p.serving_quantity) ? String(p.serving_size || grams + ' g').slice(0, 60) : '100 g',
       servings: Math.max(1, Math.min(100, Math.round(((Number(p.product_quantity) || grams) / grams) * 10) / 10)),
       kcal: Math.round(val('energy-kcal')), protein: val('proteins') || 0, carb: val('carbohydrates') || 0, fat: val('fat') || 0,
@@ -55,14 +78,14 @@ async function searchByName(text) {
     if (!r.ok) throw new Error(r.status);
     return r.json();
   };
-  const off = get(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(term)}&page_size=12&fields=product_name,serving_size,nutriments`).then((d) => (d.hits || [])
+  const off = get(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(term)}&page_size=12&fields=product_name,serving_size,nutriments,image_front_small_url`).then((d) => (d.hits || [])
     .filter((h) => h.product_name && h.nutriments?.['energy-kcal_100g'] != null)
     .map((h) => {
       const m = /([\d.]+)\s*(ml|g)\b/i.exec(h.serving_size || '');
       const n = h.nutriments;
-      return toProduct('Open Food Facts', String(h.product_name), m ? Number(m[1]) : 100, m?.[2].toLowerCase(), {
+      return { image: safeImage(h.image_front_small_url), ...toProduct('Open Food Facts', String(h.product_name), m ? Number(m[1]) : 100, m?.[2].toLowerCase(), {
         kcal: n['energy-kcal_100g'], protein: n.proteins_100g, carb: n.carbohydrates_100g, fat: n.fat_100g, sugar: n.sugars_100g, sodium: n.sodium_100g == null ? null : n.sodium_100g * 1000,
-      });
+      }) };
     }).slice(0, 6));
   // DEMO_KEY เป็นกุญแจสาธารณะของ USDA จำกัดจำนวนครั้งต่อชั่วโมง ถ้าเต็มก็ใช้ผลจากอีกเว็บ
   const usda = get(`https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&dataType=Branded&pageSize=6&query=${encodeURIComponent(term)}`).then((d) => (d.foods || [])
@@ -182,6 +205,8 @@ function renderLabelForm(meal, code, back, old = null) {
   page(`<button class="link" id="back">‹ สแกนใหม่</button><h1>${old ? 'แก้ค่าสินค้า' : 'ยังไม่รู้จักสินค้านี้'}</h1>
     <form class="card" id="lf"><span class="mute">บาร์โค้ด ${esc(code)} · กรอกตามฉลากครั้งเดียว ครั้งหน้าคุณหรือเพื่อนสแกนจะขึ้นเลย</span>
       <label>ชื่อสินค้า<input name="name" required maxlength="80" placeholder="เช่น เป๊ปซี่" value="${esc(b.name || '')}"></label>
+      <label>รูปสินค้า (ไม่ใส่ก็ได้)<input id="photo" type="file" accept="image/*"></label>
+      <div class="row" id="prev" hidden><span id="prevpic"></span><button type="button" class="link" id="nopic">เอารูปออก</button></div>
       <button type="button" id="web">ค้นค่าจากชื่อนี้ในเว็บ</button>
       <div id="hits" class="col" style="gap:6px"></div>
       <label>เป็นอะไร<select name="type" required><option value="">เลือกประเภท</option>${Object.keys(ESTIMATES).map((t) => `<option ${t === productType(old?.serving) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -196,6 +221,18 @@ function renderLabelForm(meal, code, back, old = null) {
   newView();
   $('#back').onclick = () => renderScan(meal, back);
   const form = $('#lf').elements;
+  let image = safeImage(b.image), ownPhoto = !!image;
+  const showPic = () => {
+    $('#prev').hidden = !image;
+    $('#prevpic').innerHTML = image ? foodPic({ prod: { image } }, 96) : '';
+  };
+  showPic();
+  $('#nopic').onclick = () => { image = null; ownPhoto = false; $('#photo').value = ''; showPic(); };
+  $('#photo').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { image = await shrinkPhoto(file); ownPhoto = true; showPic(); } catch { toast('ใช้รูปนี้ไม่ได้ ลองรูปอื่น'); }
+  };
   const offer = () => {
     const list = ESTIMATES[form.type.value];
     $('#estl').hidden = !list;
@@ -212,13 +249,14 @@ function renderLabelForm(meal, code, back, old = null) {
       const list = await searchByName(text);
       if (!$('#hits')) return;
       $('#hits').innerHTML = list.length
-        ? `<span class="mute">แตะอันที่ใกล้ที่สุด แล้วเช็กตัวเลขกับฉลาก (สูตรต่างประเทศอาจไม่เท่าของไทย)</span>${list.map((x, i) => `<button type="button" class="col" data-hit="${i}" style="gap:0;padding:8px 14px;align-items:flex-start;text-align:left;height:auto"><b>${esc(x.name)}</b><span class="tiny">${esc(x.serving)} · ${num(x.kcal)} kcal · ${x.source}</span></button>`).join('')}`
+        ? `<span class="mute">แตะอันที่ใกล้ที่สุด แล้วเช็กตัวเลขกับฉลาก (สูตรต่างประเทศอาจไม่เท่าของไทย)</span>${list.map((x, i) => `<button type="button" class="col" data-hit="${i}" style="flex-direction:row;gap:10px;padding:8px 14px;align-items:center;justify-content:flex-start;text-align:left;height:auto">${x.image ? foodPic({ prod: x }, 48) : ''}<span class="col" style="gap:0;min-width:0"><b>${esc(x.name)}</b><span class="tiny">${esc(x.serving)} · ${num(x.kcal)} kcal · ${x.source}</span></span></button>`).join('')}`
         : '<span class="mute">ไม่เจอ ลองพิมพ์ชื่อเป็นภาษาอังกฤษ เช่น Pepsi, Lays, Oreo</span>';
       on('[data-hit]', (el) => {
         const x = list[el.dataset.hit];
         ['serving', 'kcal', 'protein', 'carb', 'fat', 'sugar', 'sodium'].forEach((k) => { form[k].value = x[k] ?? ''; });
         form.servings.value = 1;
         form.rough.checked = true;
+        if (!ownPhoto) { image = x.image || null; showPic(); }
         $('#hits').innerHTML = `<span class="mute">ใส่ค่าจาก ${esc(x.name)} (${x.source}) แล้ว เช็กตัวเลขด้านล่างก่อนบันทึก</span>`;
       });
     } catch {
@@ -239,7 +277,7 @@ function renderLabelForm(meal, code, back, old = null) {
     const d = Object.fromEntries(new FormData(e.target));
     const n = (k) => (d[k] === '' ? null : Number(d[k]));
     const p = {
-      code, name: d.name.trim(), serving: d.serving.trim() && [d.serving.replace(/·/g, ' ').trim(), d.type, d.rough ? 'ค่าประมาณ' : ''].filter(Boolean).join(' · '), servings: Math.max(1, n('servings')),
+      code, image, name: d.name.trim(), serving: d.serving.trim() && [d.serving.replace(/·/g, ' ').trim(), d.type, d.rough ? 'ค่าประมาณ' : ''].filter(Boolean).join(' · '), servings: Math.max(1, n('servings')),
       kcal: Math.round(n('kcal')), protein: n('protein'), carb: n('carb'), fat: n('fat'), sugar: n('sugar'), sodium: n('sodium'),
     };
     if (!p.name || !p.serving) return toast('กรอกชื่อและปริมาณก่อน');
@@ -267,14 +305,14 @@ function renderProduct(meal, p, back) {
   const fmt = (x) => num(Math.round(x * qty * 10) / 10);
   const canEdit = p.user_id && (p.user_id === S.user.id || S.me.is_owner);
   page(`<button class="link" id="back">‹ สแกนใหม่</button>
-    <div class="card center"><h2>${esc(p.name)}</h2><span class="mute">หนึ่งครั้ง = ${esc(p.serving)}</span><span class="big" id="k"></span></div>
+    <div class="card center">${safeImage(p.image) ? `<div>${foodPic({ prod: p }, 120)}</div>` : ''}<h2>${esc(p.name)}</h2><span class="mute">หนึ่งครั้ง = ${esc(p.serving)}</span><span class="big" id="k"></span></div>
     <div class="card" id="nut"></div>
     <span class="mute">กินไปเท่าไร</span>${portionButtons()}
     <div class="row"><span class="grow">${all > 1 ? `หรือนับเป็นครั้ง (ทั้งหมด ${num(all)} ครั้ง)` : 'หรือปรับเอง'}</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
     <label>มื้อ<select id="meal">${MEALS.map((m, i) => `<option value="${i}" ${i === meal ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
     <button class="pri" id="save">กินแล้ว บันทึกลงมื้อนี้</button>
     <button id="keep">ยังไม่ได้กิน เก็บเข้าคลังไว้ก่อน</button>
-    ${canEdit ? '<button class="link" id="edit">ค่าไม่ถูก? แก้</button>' : ''}`);
+    ${canEdit ? '<button class="link" id="edit">แก้ค่า หรือใส่รูป</button>' : ''}`);
   newView();
   const draw = () => {
     $('#k').textContent = num(Math.round(p.kcal * qty)) + ' kcal';

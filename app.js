@@ -312,7 +312,7 @@ function renderAdd(meal) {
     const list = text ? suggest(text) : allFoods().filter((f) => ['โจ๊กหมูใส่ไข่', 'กะเพราหมูสับ', 'ไข่ต้ม', 'กล้วยหอม'].includes(f.n));
     $('#res').className = 'card';
     $('#res').innerHTML = `<span class="mute">${text ? (list.length ? 'ใกล้เคียง' : 'ไม่พบในคลัง') : 'กินบ่อย'}</span>
-      ${list.map((f, i) => `<button class="row left" data-i="${i}">${icon(f, 36)}<span class="grow" style="text-align:left">${esc(f.n)}</span><span class="mute">${num(f.k)}</span></button>`).join('')}
+      ${list.map((f, i) => `<button class="row left" data-i="${i}">${foodPic(f, 36)}<span class="grow" style="text-align:left">${esc(f.n)}</span><span class="mute">${num(f.k)}</span></button>`).join('')}
       ${text ? '<button id="new">+ เพิ่มเป็นเมนูใหม่</button>' : ''}`;
     $$('[data-i]').forEach((b) => { b.onclick = () => renderChosen(meal, list[b.dataset.i]); });
     if ($('#new')) $('#new').onclick = () => renderNewFood(text, (f) => renderChosen(meal, f), () => renderAdd(meal));
@@ -389,7 +389,7 @@ function renderLibrary() {
     const mineCat = S.cat === CATS.length;
     const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => (a.c < 0 || a.prod ? 0 : 1) - (b.c < 0 || b.prod ? 0 : 1)); // ที่เพิ่มกันเองขึ้นก่อน
     $$('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === S.cat));
-    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${icon(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${f.prod && f.c !== -1 ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
+    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${f.prod && f.c !== -1 ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
     on('[data-f]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f]); });
   };
   $('#s').oninput = show;
