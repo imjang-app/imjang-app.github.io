@@ -295,9 +295,11 @@ async function renderDiary() {
 function renderAdd(meal) {
   page(`<button class="link" id="back">‹ ไดอารี่</button><h1>อาหาร${MEALS[meal]}</h1>
     <input id="s" type="search" placeholder="พิมพ์ชื่อเมนู เช่น กระเพรา" aria-label="พิมพ์ชื่อเมนู">
+    <button id="build">+ สร้างเมนูเอง (ใส่วัตถุดิบ คิดแคลให้)</button>
     <div id="res"></div>`);
   newView();
   $('#back').onclick = renderDiary;
+  $('#build').onclick = () => renderBuild($('#s').value.trim(), (f) => renderChosen(meal, f), () => renderAdd(meal));
   const show = () => {
     const text = $('#s').value.trim();
     const list = text ? suggest(text) : allFoods().filter((f) => ['โจ๊กหมูใส่ไข่', 'กะเพราหมูสับ', 'ไข่ต้ม', 'กล้วยหอม'].includes(f.n));
@@ -369,7 +371,7 @@ function renderLibrary() {
     <input id="s" type="search" placeholder="ค้นหาเมนู เช่น กะเพรา" aria-label="ค้นหาเมนู">
     <div class="grid" style="--n:3;gap:6px">${['ทั้งหมด', ...CATS, 'ของฉัน'].map((c, i) => `<button data-c="${i - 1}" style="padding:0 4px;font-size:14px">${c}</button>`).join('')}</div>
     <span class="mute">แตะเมนูเพื่อบันทึกลงวันนี้</span>
-    <div class="grid" style="--n:3" id="grid"></div><button id="new">+ เพิ่มเมนู</button>`);
+    <div class="grid" style="--n:3" id="grid"></div><button id="build">+ สร้างเมนูเอง (ใส่วัตถุดิบ คิดแคลให้)</button><button id="new">+ เพิ่มเมนู (รู้แคลอยู่แล้ว)</button>`);
   const show = () => {
     const text = $('#s').value.trim();
     const mineCat = S.cat === CATS.length;
@@ -381,6 +383,7 @@ function renderLibrary() {
   $('#s').oninput = show;
   on('[data-c]', (el) => { S.cat = Number(el.dataset.c); show(); });
   $('#new').onclick = () => renderNewFood('', () => renderLibrary(), renderLibrary);
+  $('#build').onclick = () => renderBuild('', () => renderLibrary(), renderLibrary);
   show();
 }
 
@@ -526,7 +529,8 @@ async function start(user, skipIntro = false) {
   S.user = user;
   S.me = await q(db.from('profiles').select('*').eq('id', user.id).single());
   await q(db.from('profiles').update({ last_seen: today() }).eq('id', user.id));
-  const [body, own, extra, look, diet] = await Promise.all([q(mine('body')), q(mine('foods').order('id')), kvGet('extra', {}), kvGet('look', null), kvGet('diet', { lift: false })]);
+  const [body, own, extra, look, diet, myPF] = await Promise.all([q(mine('body')), q(mine('foods').order('id')), kvGet('extra', {}), kvGet('look', null), kvGet('diet', { lift: false }), kvGet('myfoods', {})]);
+  S.myPF = myPF;
   S.diet = diet;
   S.body = body[0] || null;
   S.own = own;

@@ -30,9 +30,10 @@ function macrosOf(name) {
   if (!m) return null;
   const [, base, tops, times] = m;
   const food = FOODS.find((x) => x.n === base);
-  if (!food || !PF[base]) return null;
-  let [p, f] = PF[base];
-  let kcal = food.k;
+  const own = S.myPF?.[base]; // เมนูที่สร้างเองจากวัตถุดิบ
+  if (!(food && PF[base]) && !own) return null;
+  let [p, f] = food ? PF[base] : own;
+  let kcal = food ? food.k : own[2];
   (tops ? tops.split(', ') : []).forEach((part) => {
     const [t, n] = part.split('×');
     const v = TOP_PF[t];

@@ -1,0 +1,144 @@
+// สร้างเมนูเองจากวัตถุดิบ แล้วคำนวณแคล โปรตีน ไขมันให้
+'use strict';
+const tbsp = (g) => [['ช้อนโต๊ะ', g], ['ช้อนชา', g / 3]];
+// [ชื่อ, แคล, โปรตีน, ไขมัน (ต่อ 100 กรัม ค่าประมาณ), หน่วย [[ชื่อหน่วย, กรัม], ...]]
+const INGREDIENTS = {
+  'ข้าว / เส้น': [
+    ['ข้าวสวย', 130, 2.7, 0.3, [['ทัพพี', 60]]],
+    ['ข้าวกล้อง', 123, 2.7, 1, [['ทัพพี', 60]]],
+    ['ข้าวเหนียว', 200, 4, 0.4, [['ปั้น', 40], ['ห่อ', 120]]],
+    ['เส้นก๋วยเตี๋ยว', 140, 2, 0.5, [['ทัพพี', 60]]],
+    ['ขนมจีน', 110, 2, 0.2, [['จับ', 80]]],
+    ['วุ้นเส้น', 85, 0.2, 0.1, [['ทัพพี', 60]]],
+  ],
+  'กับข้าว (ร้านข้าวแกง)': [
+    ['แกงเขียวหวาน', 120, 7, 8, [['ทัพพี', 80]]],
+    ['แกงเผ็ด', 140, 9, 10, [['ทัพพี', 80]]],
+    ['พะแนง', 200, 12, 14, [['ทัพพี', 80]]],
+    ['มัสมั่น', 180, 10, 12, [['ทัพพี', 80]]],
+    ['แกงส้ม', 50, 5, 1.5, [['ทัพพี', 80]]],
+    ['แกงจืด', 50, 5, 2.5, [['ทัพพี', 80]]],
+    ['ผัดกะเพรา', 200, 16, 13, [['ทัพพี', 70]]],
+    ['ผัดพริกแกง', 190, 14, 12, [['ทัพพี', 70]]],
+    ['ผัดผัก', 100, 3, 7, [['ทัพพี', 70]]],
+    ['ไข่พะโล้', 160, 10, 10, [['ฟอง', 60], ['ทัพพี', 80]]],
+    ['ลาบ / น้ำตก', 170, 19, 9, [['ทัพพี', 70]]],
+  ],
+  'เนื้อสัตว์ / โปรตีน': [
+    ['หมูเนื้อแดง', 200, 28, 9, []],
+    ['หมูสับ', 260, 25, 18, [['ทัพพี', 60]]],
+    ['หมูสามชั้น', 450, 15, 43, [['ชิ้น', 20]]],
+    ['หมูกรอบ', 500, 18, 46, [['ชิ้น', 20]]],
+    ['หมูทอด', 300, 26, 21, [['ชิ้น', 40]]],
+    ['อกไก่', 165, 31, 3.6, [['ชิ้น', 120]]],
+    ['ไก่ติดหนัง', 240, 26, 15, [['ชิ้น', 80]]],
+    ['ไก่ทอด', 290, 24, 19, [['ชิ้น', 100]]],
+    ['เนื้อวัว', 250, 26, 16, []],
+    ['ปลา', 130, 25, 3, [['ชิ้น', 100]]],
+    ['ปลาทอด', 230, 25, 14, [['ชิ้น', 100]]],
+    ['กุ้ง', 100, 23, 1, [['ตัว', 15]]],
+    ['ปลาหมึก', 110, 18, 2, []],
+    ['ลูกชิ้น', 150, 12, 8, [['ลูก', 10]]],
+    ['ตับ', 165, 25, 5, []],
+    ['เต้าหู้', 80, 8, 4.5, [['หลอด', 120]]],
+  ],
+  'ไข่': [
+    ['ไข่ต้ม', 140, 12, 10, [['ฟอง', 50]]],
+    ['ไข่ดาว', 200, 10, 15, [['ฟอง', 60]]],
+    ['ไข่เจียว', 250, 12, 20, [['ฟอง', 100]]],
+  ],
+  'ผัก': [
+    ['ผักรวม', 30, 2, 0.3, [['ทัพพี', 50]]],
+    ['ผักสด', 20, 1, 0.2, [['กำมือ', 40]]],
+    ['ฟักทอง', 35, 1, 0.2, [['ชิ้น', 40]]],
+    ['ข้าวโพด', 95, 3.4, 1.5, [['ฝัก', 120]]],
+    ['มันฝรั่ง', 87, 2, 0.1, [['หัว', 150]]],
+  ],
+  'เครื่องปรุง': [
+    ['น้ำมัน', 884, 0, 100, tbsp(14)],
+    ['น้ำตาล', 390, 0, 0, tbsp(12)],
+    ['น้ำปลา', 50, 8, 0, tbsp(15)],
+    ['ซีอิ๊วขาว', 60, 8, 0, tbsp(15)],
+    ['ซีอิ๊วดำหวาน', 260, 3, 0, tbsp(18)],
+    ['ซอสหอยนางรม', 110, 2, 0, tbsp(18)],
+    ['ซอสปรุงรส', 80, 10, 0, tbsp(15)],
+    ['ซอสพริก', 110, 1, 0.3, tbsp(16)],
+    ['ซอสมะเขือเทศ', 110, 1, 0.2, tbsp(16)],
+    ['พริกแกง', 120, 4, 5, tbsp(15)],
+    ['กะทิ', 200, 2, 21, [...tbsp(15), ['ทัพพี', 60]]],
+    ['กระเทียม', 150, 6, 0.5, tbsp(9)],
+    ['พริก', 40, 2, 0.4, tbsp(6)],
+    ['มะนาว', 25, 0.4, 0.1, tbsp(15)],
+    ['น้ำจิ้มสุกี้', 150, 2, 5, tbsp(16)],
+    ['มายองเนส', 680, 1, 75, tbsp(14)],
+    ['เนย', 720, 1, 81, tbsp(14)],
+  ],
+  'ไม่มีในรายการ': [
+    ['อย่างอื่น (ใส่แคลเอง)', 100, 0, 0, [['kcal', 1]]],
+  ],
+};
+
+function renderBuild(name, done, back) {
+  const all = Object.values(INGREDIENTS).flat();
+  const rows = [];
+  const unitsOf = (x) => (x[4][0]?.[0] === 'kcal' ? x[4] : [...x[4], ['กรัม', 1]]);
+  page(`<button class="link" id="back">‹ กลับ</button><h1>สร้างเมนูเอง</h1>
+    <label>ชื่อเมนู<input id="bn" maxlength="80" placeholder="เช่น ข้าวราดแกง" value="${esc(name)}"></label>
+    <div class="card center"><span class="big" id="bk"></span><span class="mute" id="bm"></span></div>
+    <div class="card"><h2>ใส่อะไรบ้าง</h2><div id="rows" class="col"></div></div>
+    <form class="card" id="af"><h2>เพิ่มวัตถุดิบ</h2>
+      <label>วัตถุดิบ<select id="ing">${Object.entries(INGREDIENTS).map(([g, list]) => `<optgroup label="${g}">${list.map((x) => `<option value="${all.indexOf(x)}">${x[0]}</option>`).join('')}</optgroup>`).join('')}</select></label>
+      <div class="grid" style="--n:2"><label>จำนวน<input id="amt" type="text" inputmode="decimal" autocomplete="off" value="1"></label>
+      <label>หน่วย<select id="unit"></select></label></div>
+      <button>+ ใส่ในเมนู</button></form>
+    <button class="pri" id="bsave">บันทึกเมนูนี้</button>
+    <span class="mute">ค่าประมาณจากวัตถุดิบทั่วไป อาจต่างจากของจริง · อย่าลืมน้ำมันที่ใช้ผัดหรือทอด</span>`);
+  newView();
+  const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
+  const draw = () => {
+    $('#bk').textContent = num(Math.round(sum('kcal'))) + ' kcal';
+    $('#bm').textContent = `โปรตีน ${num(Math.round(sum('p')))} g · ไขมัน ${num(Math.round(sum('f')))} g`;
+    $('#rows').innerHTML = rows.map((r, i) => `<div class="row"><span class="grow">${esc(r.label)}</span><span class="mute">${num(Math.round(r.kcal))} kcal</span><button type="button" class="link" data-rm="${i}" aria-label="ลบ ${esc(r.label)}">✕</button></div>`).join('') || '<span class="mute">ยังไม่มี เลือกวัตถุดิบด้านล่างแล้วกด + ใส่ในเมนู</span>';
+    on('[data-rm]', (el) => { rows.splice(Number(el.dataset.rm), 1); draw(); });
+  };
+  const setUnits = () => {
+    const units = unitsOf(all[$('#ing').value]);
+    $('#unit').innerHTML = units.map((u, i) => `<option value="${i}">${u[0]}</option>`).join('');
+    $('#amt').value = units[0][1] === 1 ? 100 : 1;
+  };
+  $('#ing').onchange = setUnits;
+  $('#unit').onchange = () => { $('#amt').value = unitsOf(all[$('#ing').value])[$('#unit').value][0] === 'กรัม' ? 100 : 1; };
+  $('#af').onsubmit = (e) => {
+    e.preventDefault();
+    const x = all[$('#ing').value];
+    const u = unitsOf(x)[$('#unit').value];
+    const n = Number($('#amt').value.trim().replace(',', '.'));
+    if (!(n > 0 && n <= 5000)) return toast('กรอกจำนวนเป็นตัวเลขมากกว่า 0');
+    const k = (n * u[1]) / 100;
+    rows.push({ label: u[0] === 'kcal' ? 'อย่างอื่น' : `${x[0]} ${n} ${u[0]}`, kcal: x[1] * k, p: x[2] * k, f: x[3] * k });
+    draw();
+  };
+  $('#back').onclick = back;
+  $('#bsave').onclick = async () => {
+    // ชื่อห้ามมี + หรือ (×...) เพราะใช้คั่นท็อปปิ้งกับจำนวนในรายการที่บันทึก
+    const n = $('#bn').value.replace(/[+×]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!n) return toast('ตั้งชื่อเมนูก่อน');
+    if (!rows.length) return toast('ใส่วัตถุดิบอย่างน้อย 1 อย่าง');
+    if (FOODS.some((x) => x.n === n)) return toast('ชื่อนี้มีในคลังแล้ว ลองตั้งชื่ออื่น');
+    if (S.own.some((x) => x.name === n)) return toast('คุณมีเมนูชื่อนี้แล้ว ลองตั้งชื่ออื่น');
+    const kcal = Math.round(sum('kcal'));
+    if (kcal > 5000) return toast('เกิน 5,000 kcal ลองเช็กจำนวนอีกที');
+    $('#bsave').disabled = true;
+    try {
+      const row = await q(db.from('foods').insert({ name: n, kcal }).select().single());
+      S.own.push(row);
+      S.myPF = { ...(await kvGet('myfoods', {})), [n]: [Math.round(sum('p')), Math.round(sum('f')), kcal] };
+      await kvSet('myfoods', S.myPF);
+      done({ n: row.name, k: row.kcal, c: -1, i: 'smile', g: '' });
+    } finally {
+      if ($('#bsave')) $('#bsave').disabled = false;
+    }
+  };
+  setUnits();
+  draw();
+}
