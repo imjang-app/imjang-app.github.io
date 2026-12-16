@@ -153,7 +153,8 @@ function renderProduct(meal, p, back) {
     <div class="row"><span class="grow">กินกี่ครั้ง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
     ${all > 1 ? `<button id="all">กินหมดเลย (${num(all)} ครั้ง)</button>` : ''}
     <label>มื้อ<select id="meal">${MEALS.map((m, i) => `<option value="${i}" ${i === meal ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
-    <button class="pri" id="save">บันทึก</button>
+    <button class="pri" id="save">กินแล้ว บันทึกลงมื้อนี้</button>
+    <button id="keep">ยังไม่ได้กิน เก็บเข้าคลังไว้ก่อน</button>
     ${canEdit ? '<button class="link" id="edit">ค่าไม่ถูก? แก้</button>' : ''}`);
   newView();
   const draw = () => {
@@ -168,14 +169,30 @@ function renderProduct(meal, p, back) {
   $('#p').onclick = () => { qty = Math.min(100, qty + 0.5); draw(); };
   if ($('#all')) $('#all').onclick = () => { qty = all; draw(); };
   if ($('#edit')) $('#edit').onclick = () => renderLabelForm(meal, p.code, back, p);
+  // ชื่อห้ามมี + หรือ × เพราะใช้คั่นท็อปปิ้งกับจำนวนในรายการที่บันทึก
+  let base = p.name.replace(/[+×]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70);
+  if (FOODS.some((x) => x.n === base)) base += ' (สินค้า)';
+  const remember = async () => {
+    S.myPF = { ...(await kvGet('myfoods', {})), [base]: [Number(p.protein), Number(p.fat), p.kcal, Number(p.carb)] };
+    await kvSet('myfoods', S.myPF);
+  };
+  $('#keep').onclick = async () => {
+    $('#keep').disabled = true;
+    try {
+      await remember();
+      if (!S.own.some((x) => x.name === base)) S.own.push(await q(db.from('foods').insert({ name: base, kcal: p.kcal }).select().single()));
+      S.cat = CATS.length;
+      go('library');
+      toast('เก็บเข้าคลังแล้ว อยู่ใน “ของฉัน”');
+    } catch {
+      if ($('#keep')) $('#keep').disabled = false;
+      toast('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }
+  };
   $('#save').onclick = async () => {
     $('#save').disabled = true;
-    // ชื่อห้ามมี + หรือ × เพราะใช้คั่นท็อปปิ้งกับจำนวนในรายการที่บันทึก
-    let base = p.name.replace(/[+×]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
-    if (FOODS.some((x) => x.n === base)) base += ' (สินค้า)';
     try {
-      S.myPF = { ...(await kvGet('myfoods', {})), [base]: [Number(p.protein), Number(p.fat), p.kcal, Number(p.carb)] };
-      await kvSet('myfoods', S.myPF);
+      await remember();
       await q(db.from('food_logs').insert({ day: S.day, meal: Number($('#meal').value), name: base + (qty !== 1 ? ` (×${qty})` : ''), kcal: Math.min(10000, Math.round(p.kcal * qty)) }));
       S.tab = 'diary';
       drawNav();
