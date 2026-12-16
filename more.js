@@ -169,6 +169,37 @@ async function renderProgress() {
 function trackbar(cur) {
   return `<div class="track">${[['progress', 'chart', 'กราฟ'], ['workout', 'dumbbell', 'ออกกำลัง'], ['fasting', 'moon', 'IF'], ['period', 'drop', 'ประจำเดือน'], ['bowel', 'poo', 'ขับถ่าย'], ['body', 'tape', 'สัดส่วน']].map(([k, i, t]) => `<button data-back="${k}" class="${k === cur ? 'on' : ''}">${pic(i, 44)}<span>${t}</span></button>`).join('')}</div>`;
 }
+// ก้าวจากแอปสุขภาพของ iPhone: คำสั่งลัด imjangsteps คัดลอกจำนวนก้าววันนี้ แล้วแอปอ่านจากคลิปบอร์ด
+function parseSteps(text) {
+  const m = /^\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:ก้าว|steps?|count)?\s*$/i.exec(String(text));
+  const n = m ? Number(m[1].replace(/,/g, '')) : NaN;
+  return n >= 0 && n <= 100000 ? n : null;
+}
+function stepsCard(save) {
+  $('#edit').innerHTML = `<div class="card"><h2>ดึงก้าวจากแอปสุขภาพ</h2>
+    <button type="button" id="hkrun">1. ดึงก้าววันนี้</button><span class="tiny">แอปคำสั่งลัดจะเปิดขึ้น เสร็จแล้วสลับกลับมาที่อิ่มจัง</span>
+    <button type="button" class="pri" id="hkpaste">2. วางและบันทึก</button><span class="tiny">ถ้า iPhone ถาม ให้แตะ “วาง”</span>
+    <details><summary style="min-height:44px;display:flex;align-items:center;font-weight:600">ครั้งแรก: สร้างคำสั่งลัด</summary>
+      <ol style="margin:0;padding-left:20px;line-height:1.9">
+        <li>เปิดแอป <b>คำสั่งลัด</b> แตะ <b>+</b></li>
+        <li>เพิ่ม <b>ค้นหาตัวอย่างสุขภาพ</b> (Find Health Samples) ประเภท <b>ก้าว</b> (Steps)</li>
+        <li>ตัวกรอง <b>วันที่เริ่มต้น เป็น วันนี้</b></li>
+        <li>เพิ่ม <b>คำนวณสถิติ</b> (Calculate Statistics) เลือก <b>ผลรวม</b> (Sum)</li>
+        <li>เพิ่ม <b>คัดลอกไปยังคลิปบอร์ด</b> (Copy to Clipboard)</li>
+        <li>ตั้งชื่อว่า <b>imjangsteps</b> (พิมพ์เล็ก ติดกัน)</li>
+      </ol></details>
+    <span class="tiny">ใช้ได้กับ iPhone</span></div>`;
+  $('#hkrun').onclick = () => { location.href = 'shortcuts://run-shortcut?name=imjangsteps'; };
+  $('#hkpaste').onclick = async () => {
+    let text;
+    try { text = await navigator.clipboard.readText(); } catch { return toast('อ่านคลิปบอร์ดไม่ได้ ลองใหม่แล้วแตะ “วาง”'); }
+    const n = parseSteps(text);
+    if (n === null) return toast('ยังไม่มีจำนวนก้าวให้วาง กดปุ่มที่ 1 ก่อน');
+    await save(n);
+    toast('บันทึก ' + num(n) + ' ก้าวแล้ว');
+  };
+  $('#edit').scrollIntoView({ block: 'nearest' });
+}
 async function renderHealth() {
   const v = newView();
   const day = today(), month = day.slice(0, 7);
@@ -186,6 +217,7 @@ async function renderHealth() {
     <div class="card center"><h2 id="wt"></h2><div class="grid" style="--n:${Math.min(8, Math.ceil(2000 / ml))};gap:2px;width:100%" id="cups"></div><div class="row"><button id="wm" aria-label="ลดน้ำ ${ml} มล.">−</button><button id="wp" class="pri" aria-label="เพิ่มน้ำ ${ml} มล.">+ ${num(ml)} มล.</button></div>
     <form class="row" id="sizef" style="width:100%"><label class="grow" style="text-align:left">กดครั้งละ (มล.)<input id="size" type="text" inputmode="numeric" autocomplete="off" value="${ml}"></label><button style="align-self:flex-end">ตั้งค่า</button></form><span class="tiny">เช่น ขวดคริสตัล 600</span></div>
     <div class="grid">${stat('sleep', 'moon', 'การนอน', rec.sleep ? rec.sleep + ' ชม.' : '—')}${stat('steps', 'shoe', 'ก้าวเดิน', rec.steps ? num(rec.steps) : '—')}${stat('ex', 'dumbbell', 'ออกกำลังกาย', minutes + ' นาที')}${stat('mood', 'smile', 'ความรู้สึก', esc(rec.mood || '—'))}</div>
+    <button type="button" id="hk">👟 ดึงก้าวจากแอปสุขภาพ</button>
     <div id="edit"></div>
     <div class="card"><h2>ก้าว 7 วัน</h2><div class="grid" style="--n:7;align-items:end;height:96px">${week.map((d, i) => `<div class="col center" style="gap:2px;justify-content:flex-end;height:96px"><div style="width:100%;height:${Math.round((steps[i] / max) * 72) + 4}px;border-radius:10px;background:var(--acc)" title="${steps[i]}"></div><span class="tiny">${at(d).getDate()}</span></div>`).join('')}</div></div>`);
   const drawWater = () => { $('#wt').textContent = `น้ำ ${num(cups * ml)} / 2,000 มล.`; $('#cups').innerHTML = Array.from({ length: Math.ceil(2000 / ml) }, (_, i) => `<div class="center col">${pic(i < cups ? 'water' : 'glass0', 34)}</div>`).join(''); };
@@ -205,6 +237,7 @@ async function renderHealth() {
   $('#wm').onclick = () => setWater(cups - 1);
   $('#wp').onclick = () => setWater(cups + 1);
   const put = async (key, value) => { now[day] = { ...rec, [key]: value }; await kvSet('health:' + month, now); renderHealth(); };
+  $('#hk').onclick = () => stepsCard((n) => put('steps', n));
   on('[data-stat]', (el) => {
     const key = el.dataset.stat;
     if (key === 'ex') { S.day = day; return go('exercise'); }
