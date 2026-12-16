@@ -180,6 +180,27 @@ function parseMinutes(text) {
   const n = m ? Math.round(Number(m[1])) : NaN;
   return n >= 0 && n <= 600 ? n : null;
 }
+// ย้อนหลัง: คำสั่งลัดคัดลอกมาบรรทัดละวัน เช่น 2026-12-15=8432 (ปี พ.ศ. ก็รับ)
+function parseDays(text, max) {
+  const out = {}, oldest = addDays(today(), -60);
+  for (const line of String(text).split(/\r?\n/)) {
+    const m = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*=\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?/.exec(line);
+    if (!m) continue;
+    const y = Number(m[1]) - (Number(m[1]) > 2400 ? 543 : 0);
+    const d = `${y}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    const n = Math.round(Number(m[4].replace(/,/g, '') + (m[5] || '')));
+    if (d < oldest || d > today() || n > max) continue;
+    out[d] = (out[d] || 0) + n;
+  }
+  return Object.keys(out).length ? out : null;
+}
+async function saveStepDays(days) {
+  for (const month of new Set(Object.keys(days).map((d) => d.slice(0, 7)))) {
+    const data = await kvGet('health:' + month, {});
+    for (const [d, n] of Object.entries(days)) if (d.startsWith(month)) data[d] = { ...(data[d] || {}), steps: n };
+    await kvSet('health:' + month, data);
+  }
+}
 const HK_EX = 'จากแอปสุขภาพ';
 async function saveHealthExercise(day, minutes) {
   const old = (await q(mine('exercise_logs').eq('day', day))).filter((x) => x.name === HK_EX);
@@ -192,18 +213,40 @@ const HK = {
   ex: { title: 'ดึงออกกำลังกายจากแอปสุขภาพ', run: '1. ดึงนาทีออกกำลังกายวันนี้', shortcut: 'imjangex', parse: parseMinutes, none: 'ยังไม่มีจำนวนนาทีให้วาง กดปุ่มที่ 1 ก่อน', done: (n) => (n ? `บันทึกออกกำลังกาย ${num(n)} นาทีแล้ว` : 'วันนี้แอปสุขภาพยังไม่มีนาทีออกกำลังกาย'), note: 'ใช้ได้กับ iPhone · แอปสุขภาพมักนับนาทีออกกำลังกายจาก Apple Watch ถ้าไม่มีนาฬิกาอาจได้ 0 · แคลเป็นค่าประมาณ',
     setup: ['เปิดแอป <b>คำสั่งลัด</b> กดค้างที่ <b>imjangsteps</b> แล้วแตะ <b>ทำซ้ำ</b> (Duplicate)', 'เปิดอันที่ได้ แตะ <b>Steps</b> เปลี่ยนเป็น <b>Exercise Time</b> (นาทีออกกำลังกาย)', 'เปลี่ยนชื่อเป็น <b>imjangex</b> (พิมพ์เล็ก ติดกัน)', 'กด ▶ ลองหนึ่งครั้ง ถ้าถามสิทธิ์ให้กดอนุญาต'] },
 };
-function healthCard(kind, save) {
-  const k = HK[kind];
+function weekSetup(kind) {
+  const type = kind === 'steps' ? '<b>ก้าว</b> (Steps)' : '<b>Exercise Time</b>', name = HK[kind].shortcut + 'week';
+  return ['เปิดแอป <b>คำสั่งลัด</b> แตะ <b>+</b>',
+    `เพิ่ม <b>ค้นหาตัวอย่างสุขภาพ</b> ประเภท ${type}`,
+    'ตัวกรอง <b>วันที่เริ่มต้น อยู่ในช่วงที่ผ่านมา 7 วัน</b>',
+    'ในกล่องเดียวกัน <b>จัดกลุ่มตาม</b> เลือก <b>วัน</b>',
+    'เพิ่ม <b>ทำซ้ำกับแต่ละรายการ</b> (Repeat with Each)',
+    'เพิ่ม <b>ข้อความ</b> (Text) แล้วลากให้อยู่ <b>ข้างใน</b> การทำซ้ำ',
+    'ในข้อความ ใส่ตัวแปร <b>รายการที่ทำซ้ำ</b> (Repeat Item) พิมพ์ <b>=</b> แล้วใส่ตัวแปร <b>รายการที่ทำซ้ำ</b> อีกอัน',
+    'แตะตัวแปร<b>อันแรก</b> เลือก <b>วันที่เริ่มต้น</b> (Start Date) รูปแบบวันที่เลือก <b>กำหนดเอง</b> (Custom) พิมพ์ <b>yyyy-MM-dd</b>',
+    'แตะตัวแปร<b>อันที่สอง</b> เลือก <b>ค่า</b> (Value)',
+    'เพิ่ม <b>คัดลอกไปยังคลิปบอร์ด</b> ไว้<b>ล่างสุด นอกการทำซ้ำ</b> ให้คัดลอก <b>ผลลัพธ์การทำซ้ำ</b> (Repeat Results)',
+    `ตั้งชื่อว่า <b>${name}</b> แล้วกด ▶ ควรเห็นบรรทัดละวัน เช่น 2026-12-15=8432`];
+}
+function healthCard(kind, save, saveDays) {
+  const k = HK[kind], list = (items) => `<ol style="margin:0;padding-left:20px;line-height:1.9">${items.map((x) => `<li>${x}</li>`).join('')}</ol>`;
+  const summary = 'min-height:44px;display:flex;align-items:center;font-weight:600';
   $('#edit').innerHTML = `<div class="card"><h2>${k.title}</h2>
     <button type="button" id="hkrun">${k.run}</button><span class="tiny">แอปคำสั่งลัดจะเปิดขึ้น เสร็จแล้วสลับกลับมาที่อิ่มจัง</span>
     <button type="button" class="pri" id="hkpaste">2. วางและบันทึก</button><span class="tiny">ถ้า iPhone ถาม ให้แตะ “วาง”</span>
-    <details><summary style="min-height:44px;display:flex;align-items:center;font-weight:600">ครั้งแรก: สร้างคำสั่งลัด</summary>
-      <ol style="margin:0;padding-left:20px;line-height:1.9">${k.setup.map((x) => `<li>${x}</li>`).join('')}</ol></details>
+    <button type="button" id="hkweek">ดึงย้อนหลัง 7 วัน</button><span class="tiny">เสร็จแล้วกลับมากด “2. วางและบันทึก” เหมือนกัน</span>
+    <details><summary style="${summary}">ครั้งแรก: คำสั่งลัดของวันนี้</summary>${list(k.setup)}</details>
+    <details><summary style="${summary}">ครั้งแรก: คำสั่งลัดย้อนหลัง 7 วัน</summary>${list(weekSetup(kind))}</details>
     <span class="tiny">${k.note}</span></div>`;
   $('#hkrun').onclick = () => { location.href = 'shortcuts://run-shortcut?name=' + k.shortcut; };
+  $('#hkweek').onclick = () => { location.href = 'shortcuts://run-shortcut?name=' + k.shortcut + 'week'; };
   $('#hkpaste').onclick = async () => {
     let text;
     try { text = await navigator.clipboard.readText(); } catch { return toast('อ่านคลิปบอร์ดไม่ได้ ลองใหม่แล้วแตะ “วาง”'); }
+    const days = parseDays(text, kind === 'steps' ? 100000 : 600);
+    if (days) {
+      try { await saveDays(days); } catch { return toast('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
+      return toast(`บันทึกแล้ว ${Object.keys(days).length} วัน`);
+    }
     const n = k.parse(text);
     if (n === null) return toast(k.none);
     try { await save(n); } catch { return toast('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
@@ -249,8 +292,8 @@ async function renderHealth() {
   $('#wm').onclick = () => setWater(cups - 1);
   $('#wp').onclick = () => setWater(cups + 1);
   const put = async (key, value) => { now[day] = { ...rec, [key]: value }; await kvSet('health:' + month, now); renderHealth(); };
-  $('#hk').onclick = () => healthCard('steps', (n) => put('steps', n));
-  $('#hkex').onclick = () => healthCard('ex', async (n) => { await saveHealthExercise(day, n); renderHealth(); });
+  $('#hk').onclick = () => healthCard('steps', (n) => put('steps', n), async (days) => { await saveStepDays(days); renderHealth(); });
+  $('#hkex').onclick = () => healthCard('ex', async (n) => { await saveHealthExercise(day, n); renderHealth(); }, async (days) => { for (const [d, n] of Object.entries(days)) await saveHealthExercise(d, n); renderHealth(); });
   on('[data-stat]', (el) => {
     const key = el.dataset.stat;
     if (key === 'ex') { S.day = day; return go('exercise'); }
