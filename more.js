@@ -213,6 +213,11 @@ const HK = {
   ex: { title: 'ดึงออกกำลังกายจากแอปสุขภาพ', run: '1. ดึงนาทีออกกำลังกายวันนี้', shortcut: 'imjangex', parse: parseMinutes, none: 'ยังไม่มีจำนวนนาทีให้วาง กดปุ่มที่ 1 ก่อน', done: (n) => (n ? `บันทึกออกกำลังกาย ${num(n)} นาทีแล้ว` : 'วันนี้แอปสุขภาพยังไม่มีนาทีออกกำลังกาย'), note: 'ใช้ได้กับ iPhone · แอปสุขภาพมักนับนาทีออกกำลังกายจาก Apple Watch ถ้าไม่มีนาฬิกาอาจได้ 0 · แคลเป็นค่าประมาณ',
     setup: ['เปิดแอป <b>คำสั่งลัด</b> กดค้างที่ <b>imjangsteps</b> แล้วแตะ <b>ทำสำเนา</b> (Duplicate)', 'เปิดอันที่ได้ แตะ <b>Steps</b> เปลี่ยนเป็น <b>Exercise Time</b> (นาทีออกกำลังกาย)', 'เปลี่ยนชื่อเป็น <b>imjangex</b> (พิมพ์เล็ก ติดกัน)', 'กด ▶ ลองหนึ่งครั้ง ถ้าถามสิทธิ์ให้กดอนุญาต'] },
 };
+// แอปบนหน้าจอโฮมของ iPhone โหลดไฟล์เองไม่ได้ (ขึ้นจอขาว) ต้องส่งไปเปิดใน Safari
+function shortcutHref(file) {
+  const url = new URL(`shortcuts/${file}.shortcut`, location.href).href;
+  return isIOS() && installed() ? url.replace(/^https:/, 'x-safari-https:') : url;
+}
 function weekSetup(kind) {
   const type = kind === 'steps' ? '<b>ก้าว</b> (Steps)' : '<b>Exercise Time</b>', name = HK[kind].shortcut + 'week';
   return ['เปิดแอป <b>คำสั่งลัด</b> แตะ <b>+</b>',
@@ -235,11 +240,14 @@ function healthCard(kind, save, saveDays) {
     <button type="button" class="pri" id="hkpaste">2. วางและบันทึก</button><span class="tiny">ถ้า iPhone ถาม ให้แตะ “วาง”</span>
     <button type="button" id="hkweek">ดึงย้อนหลัง 7 วัน</button><span class="tiny">เสร็จแล้วกลับมากด “2. วางและบันทึก” เหมือนกัน</span>
     <details open><summary style="${summary}">ครั้งแรก: ติดตั้งคำสั่งลัด</summary>
-      <div class="col" style="gap:8px">${[[k.shortcut, 'ติดตั้งอันของวันนี้'], [k.shortcut + 'week', 'ติดตั้งอันย้อนหลัง 7 วัน']].map(([f, t]) => `<a href="shortcuts/${f}.shortcut" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:26px;border:2.5px solid var(--acc);background:var(--soft);color:var(--acc);font-weight:700;text-decoration:none">⬇️ ${t}</a>`).join('')}</div>
+      <div class="col" style="gap:8px">${[[k.shortcut, 'ติดตั้งอันของวันนี้'], [k.shortcut + 'week', 'ติดตั้งอันย้อนหลัง 7 วัน']].map(([f, t]) => `<a href="${esc(shortcutHref(f))}" ${isIOS() && installed() ? '' : 'target="_blank" rel="noopener"'} style="display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:26px;border:2.5px solid var(--acc);background:var(--soft);color:var(--acc);font-weight:700;text-decoration:none">⬇️ ${t}</a><button type="button" class="link" data-copylink="${f}" style="min-height:40px;font-size:13px">ไม่ไป? คัดลอกลิงก์ไปวางใน Safari</button>`).join('')}</div>
       ${list(['กดปุ่มด้านบน แล้วกด <b>ดาวน์โหลด</b>', 'แตะไฟล์ที่โหลดมา แล้วกด <b>เพิ่มคำสั่งลัด</b>', 'ครั้งแรกที่ดึง ถ้าถามสิทธิ์ ให้กด <b>อนุญาต</b>', 'ติดตั้งครั้งเดียว ครั้งต่อไปกดปุ่มดึงได้เลย และไม่ต้องเปลี่ยนชื่อไฟล์'])}</details>
     <details><summary style="${summary}">ติดตั้งไม่ได้? สร้างเอง</summary><b>ของวันนี้</b>${list(k.setup)}<b>ย้อนหลัง 7 วัน</b>${list(weekSetup(kind))}</details>
     <span class="tiny">${k.note}</span></div>`;
   $('#hkrun').onclick = () => { location.href = 'shortcuts://run-shortcut?name=' + k.shortcut; };
+  on('[data-copylink]', async (el) => {
+    try { await navigator.clipboard.writeText(new URL(`shortcuts/${el.dataset.copylink}.shortcut`, location.href).href); toast('คัดลอกแล้ว เปิด Safari แล้ววางในช่องที่อยู่เว็บ'); } catch { toast('คัดลอกไม่ได้ ลองใหม่อีกครั้ง'); }
+  });
   $('#hkweek').onclick = () => { location.href = 'shortcuts://run-shortcut?name=' + k.shortcut + 'week'; };
   $('#hkpaste').onclick = async () => {
     let text;
