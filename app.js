@@ -235,7 +235,7 @@ async function renderHome() {
     if (!el) return;
     const p = fastPhase(fast, Date.now());
     const s = Math.ceil(p.left / 1000), two = (n) => String(n).padStart(2, '0');
-    el.innerHTML = homeRing(p.fraction, p.done ? 'ครบ' : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`, p.done ? 46 : 32) + `<span style="font-size:12px">${p.label.replace('อีกเท่านี้', 'อีก…')}</span><span class="tiny">IF ${FASTS[fast.plan][0]} ›</span>`;
+    el.innerHTML = homeRing(p.fraction, `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`, 32) + `<span style="font-size:12px">${p.label}</span><span class="tiny">IF ${FASTS[fast.plan][0]} ›</span>`;
   };
   const draw = () => {
     // สองหน้าวางเรียงกัน ปัดซ้ายขวาได้

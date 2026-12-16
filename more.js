@@ -256,14 +256,16 @@ async function renderFasting() {
     <div class="grid" style="--n:3">${FASTS.map(([label, , level], i) => `<button class="tile ${i === f.plan ? 'on' : ''}" data-plan="${i}" style="min-height:54px;justify-content:center"><b>${label}</b><span class="tiny">${level}</span></button>`).join('')}</div>
     <label class="between" style="flex-direction:row">เริ่มกินมื้อแรก<select id="start" style="width:auto">${Array.from({ length: 11 }, (_, i) => i + 6).map((h) => `<option value="${h}" ${h === f.start ? 'selected' : ''}>${clock(h)} น.</option>`).join('')}</select></label>
     <div class="card center" id="clock"></div>
-    <button class="pri" id="flip">${f.since ? 'หยุดอด' : 'เริ่มอดตอนนี้'}</button>
+    <button class="pri" id="flip"></button>
     <div class="mute center">กินได้ ${clock(f.start)} – ${clock(f.start + 24 - hours)}</div>
     <button id="alert">${alerting ? 'แจ้งเตือนเริ่มกิน / เริ่มอด: เปิดอยู่ (แตะเพื่อปิด)' : 'เปิดแจ้งเตือนเริ่มกิน / เริ่มอด'}</button>
     <div class="warn">ไม่เหมาะกับคนอายุต่ำกว่า 18 ปี ตั้งครรภ์หรือให้นม มีประวัติความผิดปกติของการกิน หรือเป็นเบาหวาน ถ้าเวียนหัวหรือไม่สบายให้หยุดแล้วกินอาหาร</div>`);
   const tick = () => {
     const p = fastPhase(f, Date.now());
     const s = Math.ceil(p.left / 1000), two = (n) => String(n).padStart(2, '0');
-    const big = p.done ? 'ครบแล้ว' : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+    $('#flip').hidden = !p.eating && !p.early;
+    $('#flip').textContent = p.eating ? 'กินเสร็จแล้ว เริ่มอดเลย' : 'ยกเลิก กลับไปกินต่อ';
+    const big = `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
     $('#clock').innerHTML = ring(230, p.fraction, 'var(--acc)', big, p.label).replace('font-size="38"', 'font-size="31"');
   };
   tick();
@@ -271,7 +273,7 @@ async function renderFasting() {
   const put = async (patch) => { await kvSet('if', { ...f, ...patch }); renderFasting(); };
   on('[data-plan]', (el) => put({ plan: Number(el.dataset.plan) }));
   $('#start').onchange = (e) => put({ start: Number(e.target.value) });
-  $('#flip').onclick = () => put({ since: f.since ? null : Date.now() });
+  $('#flip').onclick = () => put({ since: fastPhase(f, Date.now()).eating ? Date.now() : null });
   $('#alert').onclick = async () => {
     if (alerting) return put({ notify: false });
     if (sub) return put({ notify: true });
@@ -280,20 +282,21 @@ async function renderFasting() {
     renderRemind();
   };
 }
-// ตอนนี้อยู่ช่วงไหน และเหลืออีกเท่าไร (ms)
+// ตอนนี้อยู่ช่วงไหน และเหลืออีกเท่าไร (ms) ยึดเวลาเริ่มกินที่ตั้งไว้
+// since = กด "กินเสร็จแล้ว" ก่อนหมดช่วงกิน มีผลถึงเวลาเริ่มกินรอบถัดไปเท่านั้น
 function fastPhase(f, now) {
-  const H = 3600000, hours = FASTS[f.plan][1];
-  if (f.since) {
-    const left = f.since + hours * H - now;
-    return left > 0 ? { left, fraction: 1 - left / (hours * H), label: 'อีกเท่านี้ได้กิน' } : { left: 0, fraction: 1, done: true, label: 'เริ่มกินได้เลย' };
-  }
+  const H = 3600000, hours = FASTS[f.plan][1], eat = (24 - hours) * H;
   const d = new Date(now);
   d.setHours(f.start, 0, 0, 0);
   if (d > now) d.setDate(d.getDate() - 1);
-  const eat = (24 - hours) * H, into = now - d;
-  return into < eat
-    ? { left: eat - into, fraction: into / eat, label: 'อีกเท่านี้เริ่มอด' }
-    : { left: 24 * H - into, fraction: (into - eat) / (hours * H), label: 'อีกเท่านี้เริ่มกิน' };
+  const from = d.getTime();
+  d.setDate(d.getDate() + 1);
+  const next = d.getTime();
+  const early = f.since > from && f.since <= now && f.since < from + eat;
+  const fastFrom = early ? f.since : from + eat;
+  return now < fastFrom
+    ? { eating: true, left: from + eat - now, fraction: (now - from) / eat, label: 'เหลือเวลากิน' }
+    : { eating: false, early, left: next - now, fraction: (now - fastFrom) / (next - fastFrom), label: 'เหลือเวลาอด' };
 }
 
 /* ---------- ประจำเดือน ---------- */
