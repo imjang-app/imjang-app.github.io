@@ -266,6 +266,7 @@ function healthCard(kind, save, saveDays) {
 }
 // ไอคอนของกิจกรรมที่บันทึก ดูจากหมวดที่ชื่อนั้นอยู่
 const actIcon = (name) => (name === HK_EX ? 'shoe' : ACTS.find(([, , list]) => list.some(([n]) => n === name))?.[0] || 'dumbbell');
+const actRows = (rows) => rows.map((x) => `<div class="row" style="gap:10px">${pic(actIcon(x.name), 52)}<span class="col grow" style="gap:0;min-width:0;text-align:left"><b style="overflow-wrap:anywhere">${x.name === HK_EX ? 'ออกกำลังกาย (จากแอปสุขภาพ)' : esc(x.name)}</b><span class="mute" style="font-size:13px">⏱️ ${num(x.minutes)} นาที</span></span><b style="flex-shrink:0;padding:6px 10px;border-radius:99px;background:var(--soft);color:var(--acc);font-size:14px">🔥 ${num(x.kcal)}</b></div>`).join('');
 async function renderHealth() {
   const v = newView();
   const day = today(), month = day.slice(0, 7);
@@ -290,11 +291,13 @@ async function renderHealth() {
     <button type="button" id="hkex">🏃 ดึงออกกำลังกายจากแอปสุขภาพ</button>
     <div id="edit"></div>
     <div class="card" id="exrep"><div class="between"><h2>ออกกำลังกายวันนี้</h2><b class="acc">${num(burned[6])} kcal</b></div>
-      ${moves.map((x) => `<div class="row" style="gap:10px">${pic(actIcon(x.name), 52)}<span class="col grow" style="gap:0;min-width:0;text-align:left"><b style="overflow-wrap:anywhere">${x.name === HK_EX ? 'ออกกำลังกาย (จากแอปสุขภาพ)' : esc(x.name)}</b><span class="mute" style="font-size:13px">⏱️ ${num(x.minutes)} นาที</span></span><b style="flex-shrink:0;padding:6px 10px;border-radius:99px;background:var(--soft);color:var(--acc);font-size:14px">🔥 ${num(x.kcal)}</b></div>`).join('') || `<div class="col center" style="gap:4px">${pic('dumbbell', 72)}<span class="mute">วันนี้ยังไม่ได้ออก ไปขยับกันหน่อย</span></div>`}
+      ${actRows(moves) || `<div class="col center" style="gap:4px">${pic('dumbbell', 72)}<span class="mute">วันนี้ยังไม่ได้ออก ไปขยับกันหน่อย</span></div>`}
       ${moves.length ? `<div class="between" style="border-top:1.5px solid var(--line);padding-top:8px"><span>รวม ${num(minutes)} นาที</span><b>${num(burned[6])} kcal</b></div>` : ''}
       <button type="button" id="exadd">+ บันทึกออกกำลังกาย</button>
       <b>7 วัน · รวม ${num(burned.reduce((a, x) => a + x, 0))} kcal</b>
-      <div class="grid" style="--n:7;align-items:end;height:112px">${week.map((d, i) => `<div class="col center" style="gap:2px;justify-content:flex-end;height:112px"><span class="tiny">${burned[i] ? num(burned[i]) : ''}</span><div style="width:100%;height:${Math.round((burned[i] / maxBurn) * 66) + 4}px;border-radius:10px;background:var(--acc)"></div><span class="tiny">${at(d).getDate()}</span></div>`).join('')}</div>
+      <div class="grid" style="--n:7;align-items:end;height:112px">${week.map((d, i) => `<button type="button" data-bar="${i}" aria-pressed="false" aria-label="${thDate(d)} เบิร์น ${num(burned[i])} kcal" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;height:112px;min-height:0;min-width:0;padding:0;border:0;border-radius:12px;background:none;box-shadow:none;color:inherit;font-weight:inherit"><span class="tiny">${burned[i] ? num(burned[i]) : ''}</span><span style="display:block;width:100%;height:${Math.round((burned[i] / maxBurn) * 66) + 4}px;border-radius:10px;background:var(--acc)"></span><span class="tiny">${at(d).getDate()}</span></button>`).join('')}</div>
+      <span class="tiny center">แตะแท่งเพื่อดูวันนั้น</span>
+      <div id="exday" class="col" aria-live="polite"></div>
       <span class="tiny">kcal เป็นค่าประมาณจากเวลาและน้ำหนักของคุณ</span></div>
     <div class="card"><h2>ก้าว 7 วัน</h2><div class="grid" style="--n:7;align-items:end;height:96px">${week.map((d, i) => `<div class="col center" style="gap:2px;justify-content:flex-end;height:96px"><div style="width:100%;height:${Math.round((steps[i] / max) * 72) + 4}px;border-radius:10px;background:var(--acc)" title="${steps[i]}"></div><span class="tiny">${at(d).getDate()}</span></div>`).join('')}</div></div>`);
   const drawWater = () => { $('#wt').textContent = `น้ำ ${num(cups * ml)} / 2,000 มล.`; $('#cups').innerHTML = Array.from({ length: Math.ceil(2000 / ml) }, (_, i) => `<div class="center col">${pic(i < cups ? 'water' : 'glass0', 34)}</div>`).join(''); };
@@ -314,6 +317,14 @@ async function renderHealth() {
   $('#wm').onclick = () => setWater(cups - 1);
   $('#wp').onclick = () => setWater(cups + 1);
   const put = async (key, value) => { now[day] = { ...rec, [key]: value }; await kvSet('health:' + month, now); renderHealth(); };
+  on('[data-bar]', (el) => {
+    const d = week[el.dataset.bar], rows = weekMoves.filter((x) => x.day === d), box = $('#exday');
+    const close = box.dataset.day === d;
+    $$('[data-bar]').forEach((b) => { const sel = !close && b === el; b.setAttribute('aria-pressed', sel); b.style.background = sel ? 'var(--soft)' : 'none'; });
+    box.dataset.day = close ? '' : d;
+    box.innerHTML = close ? '' : `<div class="col" style="border-top:1.5px solid var(--line);padding-top:10px"><b>${thDate(d, { weekday: 'long', day: 'numeric', month: 'short' })}</b>${rows.length ? `${actRows(rows)}<div class="between"><span>รวม ${num(rows.reduce((a, x) => a + x.minutes, 0))} นาที</span><b class="acc">เบิร์น ${num(rows.reduce((a, x) => a + x.kcal, 0))} kcal</b></div>` : '<span class="mute">วันนั้นไม่ได้บันทึกออกกำลังกาย</span>'}</div>`;
+    if (!close) box.scrollIntoView({ block: 'nearest' });
+  });
   $('#exadd').onclick = () => { S.day = day; go('exercise'); };
   $('#hk').onclick = () => healthCard('steps', (n) => put('steps', n), async (days) => { await saveStepDays(days); renderHealth(); });
   $('#hkex').onclick = () => healthCard('ex', async (n) => { await saveHealthExercise(day, n); renderHealth(); }, async (days) => { for (const [d, n] of Object.entries(days)) await saveHealthExercise(d, n); renderHealth(); });
