@@ -273,7 +273,7 @@ function healthCard(kind, save, saveDays) {
 // ไอคอนของกิจกรรมที่บันทึก ดูจากหมวดที่ชื่อนั้นอยู่
 const SPORTS = [['แบดมินตัน', 'ball'], ['วิ่ง', 'jog'], ['เดิน', 'walk'], ['ปั่นจักรยาน', 'bike'], ['ว่ายน้ำ', 'bike'], ['เวท / ฟิตเนส', 'dumbbell'], ['ฟุตบอล', 'ball'], ['บาสเกตบอล', 'ball'], ['วอลเลย์บอล', 'ball'], ['เทนนิส', 'ball'], ['เต้น / แอโรบิก', 'dance'], ['โยคะ / พิลาทิส', 'dumbbell'], ['มวย', 'glove'], ['อื่น ๆ', 'dumbbell']];
 const actIcon = (name) => (name === HK_EX ? 'shoe' : SPORTS.find(([n]) => name === `${n} (${HK_EX})`)?.[1] || ACTS.find(([, , list]) => list.some(([n]) => n === name))?.[0] || 'dumbbell');
-const actRows = (rows) => rows.map((x) => `<div class="row" style="gap:10px">${pic(actIcon(x.name), 52)}<span class="col grow" style="gap:0;min-width:0;text-align:left"><b style="overflow-wrap:anywhere">${x.name === HK_EX ? 'ออกกำลังกาย (จากแอปสุขภาพ)' : esc(x.name)}</b><span class="mute" style="font-size:13px">⏱️ ${num(x.minutes)} นาที</span>${isHk(x.name) ? `<button type="button" class="link" data-hkedit="${x.id}" style="align-self:flex-start;padding:4px 0;min-height:36px;font-size:13px">✏️ ${x.name === HK_EX ? 'เลือกว่าออกอะไร' : 'แก้กีฬา / kcal'}</button>` : ''}</span><b style="flex-shrink:0;padding:6px 10px;border-radius:99px;background:var(--soft);color:var(--acc);font-size:14px">🔥 ${num(x.kcal)}</b></div>`).join('');
+const actRows = (rows) => rows.map((x) => `<div class="row" style="gap:10px">${pic(actIcon(x.name), 52)}<span class="col grow" style="gap:0;min-width:0;text-align:left"><b style="overflow-wrap:anywhere">${x.name === HK_EX ? 'ออกกำลังกาย (จากแอปสุขภาพ)' : esc(x.name)}</b><span class="mute" style="font-size:13px">⏱️ ${num(x.minutes)} นาที</span>${isHk(x.name) ? `<button type="button" class="link" data-hkedit="${x.id}" style="align-self:flex-start;padding:4px 0;min-height:36px;font-size:13px">✏️ ${x.name === HK_EX ? 'เลือกว่าออกอะไร' : 'แก้กีฬา / kcal'}</button>` : ''}</span><b style="flex-shrink:0;padding:6px 10px;border-radius:99px;background:var(--soft);color:var(--acc);font-size:14px">🔥 ${num(x.kcal)}</b><button type="button" class="link" data-exdel="${x.id}" aria-label="ลบ" style="flex-shrink:0;min-width:40px;min-height:44px;padding:0 4px">✕</button></div>`).join('');
 function editHkRow(btn, x) {
   $('#hkform')?.remove();
   btn.closest('.row').insertAdjacentHTML('afterend', `<form id="hkform" class="col" style="background:var(--soft);border-radius:18px;padding:12px">
@@ -349,7 +349,7 @@ async function renderHealth() {
     const close = box.dataset.day === d;
     $$('[data-bar]').forEach((b) => { const sel = !close && b === el; b.setAttribute('aria-pressed', sel); b.style.background = sel ? 'var(--soft)' : 'none'; });
     box.dataset.day = close ? '' : d;
-    box.innerHTML = close ? '' : `<div class="col" style="border-top:1.5px solid var(--line);padding-top:10px"><b>${thDate(d, { weekday: 'long', day: 'numeric', month: 'short' })}</b>${rows.length ? `${actRows(rows)}<div class="between"><span>รวม ${num(rows.reduce((a, x) => a + x.minutes, 0))} นาที</span><b class="acc">เบิร์น ${num(rows.reduce((a, x) => a + x.kcal, 0))} kcal</b></div>` : '<span class="mute">วันนั้นไม่ได้บันทึกออกกำลังกาย</span>'}</div>`;
+    box.innerHTML = close ? '' : `<div class="col" style="border-top:1.5px solid var(--line);padding-top:10px"><b>${thDate(d, { weekday: 'long', day: 'numeric', month: 'short' })}</b>${rows.length ? `${actRows(rows)}<div class="between"><span>รวม ${num(rows.reduce((a, x) => a + x.minutes, 0))} นาที</span><b class="acc">เบิร์น ${num(rows.reduce((a, x) => a + x.kcal, 0))} kcal</b></div>` : '<span class="mute">วันนั้นไม่ได้บันทึกออกกำลังกาย</span>'}<button type="button" data-exadd="${d}">+ บันทึกออกกำลังกายวันนี้</button></div>`.replace('ออกกำลังกายวันนี้</button>', d === today() ? 'ออกกำลังกายวันนี้</button>' : 'ย้อนหลังของวันนั้น</button>');
     if (!close) box.scrollIntoView({ block: 'nearest' });
   });
   on('[data-step]', (el) => {
@@ -360,7 +360,22 @@ async function renderHealth() {
     box.innerHTML = close ? '' : `<div class="between" style="border-top:1.5px solid var(--line);padding-top:10px;gap:10px">${pic('shoe', 52)}<b class="grow" style="text-align:left">${thDate(d, { weekday: 'long', day: 'numeric', month: 'short' })}</b><b class="acc">${steps[i] ? num(steps[i]) + ' ก้าว' : 'ไม่มีข้อมูล'}</b></div>`;
     if (!close) box.scrollIntoView({ block: 'nearest' });
   });
-  $('#exrep').addEventListener('click', (e) => {
+  $('#exrep').addEventListener('click', async (e) => {
+    const add = e.target.closest('[data-exadd]');
+    if (add) { S.day = add.dataset.exadd; return go('exercise'); }
+    const del = e.target.closest('[data-exdel]');
+    if (del) {
+      if (!del.dataset.sure) {
+        del.dataset.sure = '1';
+        del.textContent = 'ลบ?';
+        setTimeout(() => { delete del.dataset.sure; del.textContent = '✕'; }, 3000);
+        return;
+      }
+      del.disabled = true;
+      await q(db.from('exercise_logs').delete().eq('id', del.dataset.exdel));
+      toast('ลบแล้ว');
+      return renderHealth();
+    }
     const b = e.target.closest('[data-hkedit]');
     const x = b && weekMoves.find((m) => String(m.id) === b.dataset.hkedit);
     if (x) editHkRow(b, x);
@@ -416,11 +431,13 @@ async function renderExercise() {
   const [, , list] = ACTS[actCat];
   page(`${header('ออกกำลังกาย', thDate(day, { weekday: 'long', day: 'numeric', month: 'short' }), 'health', false)}${trackbar('workout')}${seg('exercise')}
     <div class="between"><button id="prev" aria-label="วันก่อนหน้า">‹</button><span class="acc">${num(rows.reduce((a, x) => a + x.kcal, 0))} kcal</span><button id="next" aria-label="วันถัดไป">›</button></div>
+    <label>วันที่ออก (เลือกย้อนหลังได้)<input type="date" id="exdate" value="${day}" max="${today()}"></label>
     <div class="grid" style="--n:4">${ACTS.map(([i, t], k) => `<button class="tile ${k === actCat ? 'on' : ''}" data-cat="${k}">${pic(i, 44)}<span>${t}</span></button>`).join('')}</div>
     <form id="mf" class="card"><label>กิจกรรม<select name="a">${list.map(([name], i) => `<option value="${i}">${name}</option>`).join('')}</select></label>
     <label>กี่นาที<input name="min" type="number" min="1" max="600" value="30" required></label><button class="pri">บันทึก</button><span class="tiny">แคลประมาณจากค่า MET และน้ำหนักของคุณ</span></form>
     <div class="card">${rows.map((x) => `<div class="row"><span class="grow">${esc(x.name)} · ${x.minutes} นาที</span><span class="mute">${num(x.kcal)} kcal</span><button class="link" data-del="${x.id}" aria-label="ลบ">✕</button></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>`);
   on('[data-cat]', (el) => { actCat = Number(el.dataset.cat); renderExercise(); });
+  $('#exdate').onchange = (e) => { const d = e.target.value; if (!d || d > today()) { e.target.value = day; return; } S.day = d; renderExercise(); };
   $('#prev').onclick = () => { S.day = addDays(day, -1); renderExercise(); };
   $('#next').onclick = () => { S.day = addDays(day, 1); renderExercise(); };
   $('#mf').onsubmit = async (e) => {
