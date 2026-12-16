@@ -125,3 +125,37 @@ function avatar(width, look = S.look || DEFAULT_LOOK) {
   s += item('neck') + item('face') + item('hat') + (c.hand ? `<g transform="translate(${80 + b + 14} 150)">${item('hand')}</g>` : '');
   return `<svg role="img" aria-label="ตัวละครของฉัน" width="${width}" height="${Math.round((width * 220) / 160)}" viewBox="0 0 160 220" style="flex-shrink:0">${s}</svg>`;
 }
+// มีเวอร์ชันใหม่บนเว็บ → เด้งปุ่มให้กดอัปเดต (ไม่รีโหลดเอง เพราะอาจกรอกอะไรค้างอยู่)
+(() => {
+  const files = () => $$('script[src], link[rel="stylesheet"]').map((el) => el.src || el.href).filter((u) => u.startsWith(location.origin));
+  const read = (cache) => Promise.all(files().map(async (u) => {
+    const r = await fetch(u, { cache });
+    if (!r.ok) throw new Error(r.status);
+    return r.text();
+  }));
+  let mine = null, busy = false;
+  async function check() {
+    if (busy || !mine || document.hidden || $('#newver')) return;
+    busy = true;
+    try {
+      const [had, now] = [await mine, await read('no-cache')];
+      if (had && now.some((t, i) => t !== had[i]) && !$('#newver')) {
+        const bar = document.createElement('div');
+        bar.id = 'newver';
+        bar.setAttribute('role', 'status');
+        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:900;max-width:420px;margin:auto;display:flex;align-items:center;gap:10px;padding:10px 10px 10px 16px;border-radius:26px;background:var(--card);border:2.5px solid var(--acc);box-shadow:0 4px 0 var(--acc)';
+        bar.innerHTML = '<b style="flex:1;font-size:14px">มีของใหม่ในอิ่มจัง</b><button type="button" class="pri" style="flex:0 0 auto;padding:0 16px">อัปเดตเลย</button>';
+        bar.querySelector('button').onclick = (e) => { e.target.disabled = true; e.target.textContent = 'กำลังอัปเดต…'; freshReload(); };
+        document.body.appendChild(bar);
+      }
+    } catch { /* ออฟไลน์: ไว้เช็กรอบหน้า */ }
+    busy = false;
+  }
+  addEventListener('load', () => {
+    // force-cache = เนื้อไฟล์ชุดเดียวกับที่หน้านี้เพิ่งโหลดมาใช้
+    mine = read('force-cache').catch(() => { mine = null; return null; });
+    mine.then(() => setTimeout(check, 1500));
+  });
+  document.addEventListener('visibilitychange', check);
+  setInterval(check, 3 * 60 * 1000);
+})();
