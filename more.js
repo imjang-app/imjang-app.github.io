@@ -202,9 +202,15 @@ async function saveStepDays(days) {
   }
 }
 const HK_EX = 'จากแอปสุขภาพ';
+const isHk = (name) => name === HK_EX || name.endsWith(` (${HK_EX})`);
 async function saveHealthExercise(day, minutes) {
-  const old = (await q(mine('exercise_logs').eq('day', day))).filter((x) => x.name === HK_EX);
-  if (minutes) await q(db.from('exercise_logs').insert({ day, name: HK_EX, minutes, kcal: Math.round((4 * S.body.weight * minutes) / 60) }));
+  const old = (await q(mine('exercise_logs').eq('day', day))).filter((x) => isHk(x.name));
+  const prev = old[0];
+  if (minutes) {
+    // ดึงซ้ำ: เก็บชื่อกีฬาและ kcal ที่ผู้ใช้แก้ไว้
+    const kcal = prev && prev.name !== HK_EX && prev.minutes ? Math.round((prev.kcal * minutes) / prev.minutes) : Math.round((4 * S.body.weight * minutes) / 60);
+    await q(db.from('exercise_logs').insert({ day, name: prev ? prev.name : HK_EX, minutes, kcal }));
+  }
   for (const x of old) await q(db.from('exercise_logs').delete().eq('id', x.id));
 }
 const HK = {
@@ -265,8 +271,27 @@ function healthCard(kind, save, saveDays) {
   $('#edit').scrollIntoView({ block: 'nearest' });
 }
 // ไอคอนของกิจกรรมที่บันทึก ดูจากหมวดที่ชื่อนั้นอยู่
-const actIcon = (name) => (name === HK_EX ? 'shoe' : ACTS.find(([, , list]) => list.some(([n]) => n === name))?.[0] || 'dumbbell');
-const actRows = (rows) => rows.map((x) => `<div class="row" style="gap:10px">${pic(actIcon(x.name), 52)}<span class="col grow" style="gap:0;min-width:0;text-align:left"><b style="overflow-wrap:anywhere">${x.name === HK_EX ? 'ออกกำลังกาย (จากแอปสุขภาพ)' : esc(x.name)}</b><span class="mute" style="font-size:13px">⏱️ ${num(x.minutes)} นาที</span></span><b style="flex-shrink:0;padding:6px 10px;border-radius:99px;background:var(--soft);color:var(--acc);font-size:14px">🔥 ${num(x.kcal)}</b></div>`).join('');
+const SPORTS = [['แบดมินตัน', 'ball'], ['วิ่ง', 'jog'], ['เดิน', 'walk'], ['ปั่นจักรยาน', 'bike'], ['ว่ายน้ำ', 'bike'], ['เวท / ฟิตเนส', 'dumbbell'], ['ฟุตบอล', 'ball'], ['บาสเกตบอล', 'ball'], ['วอลเลย์บอล', 'ball'], ['เทนนิส', 'ball'], ['เต้น / แอโรบิก', 'dance'], ['โยคะ / พิลาทิส', 'dumbbell'], ['มวย', 'glove'], ['อื่น ๆ', 'dumbbell']];
+const actIcon = (name) => (name === HK_EX ? 'shoe' : SPORTS.find(([n]) => name === `${n} (${HK_EX})`)?.[1] || ACTS.find(([, , list]) => list.some(([n]) => n === name))?.[0] || 'dumbbell');
+const actRows = (rows) => rows.map((x) => `<div class="row" style="gap:10px">${pic(actIcon(x.name), 52)}<span class="col grow" style="gap:0;min-width:0;text-align:left"><b style="overflow-wrap:anywhere">${x.name === HK_EX ? 'ออกกำลังกาย (จากแอปสุขภาพ)' : esc(x.name)}</b><span class="mute" style="font-size:13px">⏱️ ${num(x.minutes)} นาที</span>${isHk(x.name) ? `<button type="button" class="link" data-hkedit="${x.id}" style="align-self:flex-start;padding:4px 0;min-height:36px;font-size:13px">✏️ ${x.name === HK_EX ? 'เลือกว่าออกอะไร' : 'แก้กีฬา / kcal'}</button>` : ''}</span><b style="flex-shrink:0;padding:6px 10px;border-radius:99px;background:var(--soft);color:var(--acc);font-size:14px">🔥 ${num(x.kcal)}</b></div>`).join('');
+function editHkRow(btn, x) {
+  $('#hkform')?.remove();
+  btn.closest('.row').insertAdjacentHTML('afterend', `<form id="hkform" class="col" style="background:var(--soft);border-radius:18px;padding:12px">
+    <label>ออกอะไร<select name="s">${SPORTS.map(([n]) => `<option ${x.name === `${n} (${HK_EX})` ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label>เบิร์นกี่ kcal (ดูจากแอปสุขภาพได้)<input name="k" type="number" inputmode="numeric" min="0" max="10000" value="${x.kcal}" required></label>
+    <button class="pri">บันทึก</button><button type="button" id="hkcancel">ยกเลิก</button></form>`);
+  const f = $('#hkform');
+  f.scrollIntoView({ block: 'nearest' });
+  $('#hkcancel').onclick = () => f.remove();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    f.querySelector('.pri').disabled = true;
+    await q(db.from('exercise_logs').insert({ day: x.day, name: `${f.elements.s.value} (${HK_EX})`, minutes: x.minutes, kcal: Math.round(Number(f.elements.k.value)) }));
+    await q(db.from('exercise_logs').delete().eq('id', x.id));
+    toast('บันทึกแล้ว');
+    renderHealth();
+  };
+}
 async function renderHealth() {
   const v = newView();
   const day = today(), month = day.slice(0, 7);
@@ -334,6 +359,11 @@ async function renderHealth() {
     box.dataset.day = close ? '' : d;
     box.innerHTML = close ? '' : `<div class="between" style="border-top:1.5px solid var(--line);padding-top:10px;gap:10px">${pic('shoe', 52)}<b class="grow" style="text-align:left">${thDate(d, { weekday: 'long', day: 'numeric', month: 'short' })}</b><b class="acc">${steps[i] ? num(steps[i]) + ' ก้าว' : 'ไม่มีข้อมูล'}</b></div>`;
     if (!close) box.scrollIntoView({ block: 'nearest' });
+  });
+  $('#exrep').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-hkedit]');
+    const x = b && weekMoves.find((m) => String(m.id) === b.dataset.hkedit);
+    if (x) editHkRow(b, x);
   });
   $('#exadd').onclick = () => { S.day = day; go('exercise'); };
   $('#hk').onclick = () => healthCard('steps', (n) => put('steps', n), async (days) => { await saveStepDays(days); renderHealth(); });
