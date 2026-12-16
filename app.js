@@ -168,7 +168,7 @@ function bindBody(after) {
 // คลัง = เมนูมาตรฐาน + เมนูของฉัน + สินค้าที่ใครก็ได้สแกนไว้ (c: -2)
 const allFoods = () => FOODS.concat(
   S.own.map((x) => ({ n: x.name, k: x.kcal, c: -1, i: 'smile', g: '' })),
-  (S.shared || []).filter((b) => !S.own.some((x) => x.name === b.name)).map((b) => ({ n: b.name, k: b.kcal, c: -2, i: 'smile', g: '', prod: b })),
+  (S.shared || []).filter((b) => !S.own.some((x) => x.name === b.name)).map((b) => ({ n: b.name, k: b.kcal, c: { 'อาหาร': 0, 'ขนม': 5, 'เครื่องดื่ม': 6 }[productType(b.serving)] ?? -2, i: 'smile', g: '', prod: b })),
 );
 const loadShared = async () => { try { S.shared = await q(db.from('barcodes').select('*')); } catch { S.shared ||= []; } };
 const norm = (s) => s.toLowerCase().replace(/[่-์\s]/g, '').replace(/กระ/g, 'กะ');
@@ -384,7 +384,7 @@ function renderLibrary() {
   const show = () => {
     const text = $('#s').value.trim();
     const mineCat = S.cat === CATS.length;
-    const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => (a.c < 0 ? 0 : 1) - (b.c < 0 ? 0 : 1)); // ที่เพิ่มกันเองขึ้นก่อน
+    const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => (a.c < 0 || a.prod ? 0 : 1) - (b.c < 0 || b.prod ? 0 : 1)); // ที่เพิ่มกันเองขึ้นก่อน
     $$('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === S.cat));
     $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${icon(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${f.prod ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
     on('[data-f]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f]); });

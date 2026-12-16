@@ -105,26 +105,73 @@ function renderScan(meal, back) {
   })();
 }
 
+// ค่าประมาณสำหรับสินค้าที่ไม่มีฉลากในมือ: [ชื่อ, หนึ่งครั้งคือ, แคล, โปรตีน, คาร์บ, ไขมัน, น้ำตาล, โซเดียม]
+const ESTIMATES = {
+  'เครื่องดื่ม': [
+    ['น้ำอัดลม', '1 กระป๋อง (325 มล.)', 140, 0, 35, 0, 35, 30],
+    ['น้ำอัดลมไม่มีน้ำตาล', '1 กระป๋อง (325 มล.)', 0, 0, 0, 0, 0, 40],
+    ['ชา / กาแฟขวด', '1 ขวด (300 มล.)', 130, 1, 28, 1.5, 26, 60],
+    ['น้ำผลไม้', '1 กล่อง (200 มล.)', 100, 0.5, 24, 0, 22, 15],
+    ['นม', '1 กล่อง (200 มล.)', 130, 7, 10, 7, 10, 100],
+    ['เครื่องดื่มชูกำลัง', '1 ขวด (150 มล.)', 100, 0, 25, 0, 25, 80],
+  ],
+  'ขนม': [
+    ['ขนมกรุบกรอบ', '1 ซอง (30 กรัม)', 160, 2, 17, 9, 1, 180],
+    ['คุกกี้ / บิสกิต', '30 กรัม', 150, 2, 20, 7, 8, 110],
+    ['ช็อกโกแลต', '30 กรัม', 160, 2, 17, 9, 15, 30],
+    ['ไอศกรีม', '1 แท่ง', 200, 3, 23, 11, 18, 60],
+    ['ขนมปัง / เบเกอรี่', '1 ชิ้น', 250, 6, 38, 8, 12, 250],
+    ['โยเกิร์ต', '1 ถ้วย', 120, 5, 18, 3, 15, 70],
+  ],
+  'อาหาร': [
+    ['บะหมี่กึ่งสำเร็จรูป', '1 ซอง', 270, 6, 36, 11, 2, 1400],
+    ['ข้าวกล่องพร้อมทาน', '1 กล่อง', 450, 18, 60, 15, 5, 1000],
+    ['ไส้กรอก / ลูกชิ้นแพ็ก', '100 กรัม', 250, 12, 8, 19, 3, 900],
+    ['ปลากระป๋อง', '1 กระป๋อง', 230, 25, 4, 13, 2, 600],
+    ['ซอส / น้ำจิ้ม', '1 ช้อนโต๊ะ', 25, 0.5, 6, 0, 5, 500],
+  ],
+};
+// ประเภทและคำว่า "ค่าประมาณ" เก็บต่อท้ายปริมาณ เช่น "1 กระป๋อง · เครื่องดื่ม · ค่าประมาณ"
+const productType = (serving) => Object.keys(ESTIMATES).find((t) => String(serving || '').split(' · ').includes(t)) || '';
+
 function renderLabelForm(meal, code, back, old = null) {
-  const b = old || {};
+  const b = old ? { ...old, serving: old.serving.split(' · ')[0] } : {};
   const field = (k, label, max, required = true, start = '') => `<label>${label}<input name="${k}" type="number" step="any" min="0" max="${max}" inputmode="decimal" ${required ? 'required' : ''} value="${esc(b[k] ?? start)}"></label>`;
   page(`<button class="link" id="back">‹ สแกนใหม่</button><h1>${old ? 'แก้ค่าสินค้า' : 'ยังไม่รู้จักสินค้านี้'}</h1>
     <form class="card" id="lf"><span class="mute">บาร์โค้ด ${esc(code)} · กรอกตามฉลากครั้งเดียว ครั้งหน้าคุณหรือเพื่อนสแกนจะขึ้นเลย</span>
-      <label>ชื่อสินค้า<input name="name" required maxlength="80" placeholder="เช่น น้ำปลาหวาน" value="${esc(b.name || '')}"></label>
-      <label>กินหนึ่งครั้งคือ<input name="serving" required maxlength="60" placeholder="เช่น 1/4 ขวด (50 กรัม)" value="${esc(b.serving || '')}"></label>
+      <label>ชื่อสินค้า<input name="name" required maxlength="80" placeholder="เช่น เป๊ปซี่" value="${esc(b.name || '')}"></label>
+      <label>เป็นอะไร<select name="type" required><option value="">เลือกประเภท</option>${Object.keys(ESTIMATES).map((t) => `<option ${t === productType(old?.serving) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label id="estl" hidden>ไม่รู้ค่า? เลือกอันที่ใกล้ที่สุด แอปใส่ค่าประมาณให้<select id="est"></select></label>
+      <input name="serving" type="hidden" value="${esc(b.serving || '1 ครั้ง')}">
+      <label class="check"><input type="checkbox" name="rough" ${old?.serving.includes('ค่าประมาณ') ? 'checked' : ''}>ตัวเลขนี้เป็นค่าประมาณ ไม่ได้ดูจากฉลาก</label>
       ${field('servings', 'กินได้กี่ครั้งต่อขวด/ซอง', 100, true, 1)}
-      <h2>ค่าต่อการกินหนึ่งครั้ง</h2>
+      <h2>ค่าต่อหนึ่งครั้ง (ตามฉลาก)</h2>
       <div class="grid">${field('kcal', 'พลังงาน (kcal)', 5000)}${field('protein', 'โปรตีน (g)', 1000)}${field('carb', 'คาร์บ (g)', 1000)}${field('fat', 'ไขมัน (g)', 1000)}${field('sugar', 'น้ำตาล (g)', 1000, false)}${field('sodium', 'โซเดียม (mg)', 100000, false)}</div>
       <button class="pri">บันทึกสินค้านี้</button>
       <span class="mute">ทุกคนที่ใช้แอปจะเห็นค่านี้เมื่อสแกนสินค้าเดียวกัน</span></form>`);
   newView();
   $('#back').onclick = () => renderScan(meal, back);
+  const form = $('#lf').elements;
+  const offer = () => {
+    const list = ESTIMATES[form.type.value];
+    $('#estl').hidden = !list;
+    if (list) $('#est').innerHTML = `<option value="">มีฉลาก จะกรอกเอง</option>${list.map((x, i) => `<option value="${i}">${x[0]} · ${x[1]} · ~${x[2]} kcal</option>`).join('')}`;
+  };
+  form.type.onchange = offer;
+  offer();
+  $('#est').onchange = () => {
+    const x = ESTIMATES[form.type.value][$('#est').value];
+    if (!x || $('#est').value === '') return;
+    ['serving', 'kcal', 'protein', 'carb', 'fat', 'sugar', 'sodium'].forEach((k, i) => { form[k].value = x[i + 1]; });
+    form.servings.value = 1;
+    form.rough.checked = true;
+  };
   $('#lf').onsubmit = async (e) => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
     const n = (k) => (d[k] === '' ? null : Number(d[k]));
     const p = {
-      code, name: d.name.trim(), serving: d.serving.trim(), servings: Math.max(1, n('servings')),
+      code, name: d.name.trim(), serving: d.serving.trim() && [d.serving.replace(/·/g, ' ').trim(), d.type, d.rough ? 'ค่าประมาณ' : ''].filter(Boolean).join(' · '), servings: Math.max(1, n('servings')),
       kcal: Math.round(n('kcal')), protein: n('protein'), carb: n('carb'), fat: n('fat'), sugar: n('sugar'), sodium: n('sodium'),
     };
     if (!p.name || !p.serving) return toast('กรอกชื่อและปริมาณก่อน');
