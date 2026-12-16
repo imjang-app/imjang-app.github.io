@@ -168,19 +168,26 @@ function bindBody(after) {
 // คลัง = เมนูมาตรฐาน + เมนูของฉัน + สินค้าที่ใครก็ได้สแกนไว้ (c: -2)
 const allFoods = () => FOODS.concat(
   S.own.map((x) => ({ n: x.name, k: x.kcal, c: -1, i: 'smile', g: '', prod: (S.shared || []).find((b) => b.name === x.name) })),
+  // เมนูที่คนแรกสร้างแล้วเลือกแชร์
+  (S.menus || []).filter((m) => !(S.hidden || []).includes(m.name) && !S.own.some((x) => x.name === m.name) && !(S.shared || []).some((b) => b.name === m.name) && !FOODS.some((x) => x.n === m.name)).map((m) => ({ n: m.name, k: m.kcal, c: -2, i: 'smile', g: '', menu: m })),
   // สินค้ามีบาร์โค้ดแชร์กันทุกคน (ยกเว้นที่เราลบออกจากคลังตัวเอง) ส่วนเมนูทำเองเป็นของใครของมัน
   (S.shared || []).filter((b) => !(S.hidden || []).includes(b.name) && !S.own.some((x) => x.name === b.name)).map((b) => ({ n: b.name, k: b.kcal, c: { 'อาหาร': 0, 'ขนม': 5, 'เครื่องดื่ม': 6 }[productType(b.serving)] ?? -2, i: 'smile', g: '', prod: b })),
 );
 // เวลาที่เพิ่มเข้าคลัง: สินค้าใช้ created_at ส่วนเมนูของฉันจำเวลาไว้ใน kv (ของเก่าที่ไม่มีเวลา เรียงตาม id)
 const addedAt = (f) => {
   const own = f.c === -1 && S.own.find((x) => x.name === f.n);
-  return S.added?.[f.n] || (f.prod?.created_at && Date.parse(f.prod.created_at)) || (own ? own.id : 0);
+  return S.added?.[f.n] || (f.menu?.created_at && Date.parse(f.menu.created_at)) || (f.prod?.created_at && Date.parse(f.prod.created_at)) || (own ? own.id : 0);
 };
 async function markAdded(name) {
   S.added = { ...(await kvGet('added', {})), [name]: Date.now() };
   await kvSet('added', S.added);
 }
-const loadShared = async () => { try { S.shared = await q(db.from('barcodes').select('*')); } catch { S.shared ||= []; } };
+const loadShared = async () => {
+  await Promise.all([
+    q(db.from('barcodes').select('*')).then((r) => { S.shared = r; }, () => { S.shared ||= []; }),
+    q(db.from('shared_menus').select('*')).then((r) => { S.menus = r; }, () => { S.menus ||= []; }),
+  ]);
+};
 const norm = (s) => s.toLowerCase().replace(/[่-์\s]/g, '').replace(/กระ/g, 'กะ');
 function suggest(text) {
   const n = norm(text);
@@ -333,13 +340,19 @@ async function deleteLog(row) {
   renderDiary();
 }
 async function deleteOwnFood(name) {
-  if (!confirm(`ลบเมนู "${name}" ออกจากคลังไหม\nรายการที่เคยบันทึกว่ากินไปแล้วจะยังอยู่`)) return;
+  const menu = sharedMenu(name);
+  const mineShared = menu && menu.user_id === S.user.id;
+  if (!confirm(`ลบเมนู "${name}" ออกจากคลังไหม\nรายการที่เคยบันทึกว่ากินไปแล้วจะยังอยู่${mineShared ? '\nเมนูนี้คุณแชร์ไว้ เพื่อนจะไม่เห็นในคลังแล้วด้วย' : ''}`)) return;
   try {
+    if (mineShared) {
+      await q(db.from('shared_menus').delete().eq('id', menu.id));
+      S.menus = S.menus.filter((m) => m.id !== menu.id);
+    }
     for (const row of S.own.filter((x) => x.name === name)) {
       await q(db.from('foods').delete().eq('id', row.id));
       S.own = S.own.filter((x) => x.id !== row.id);
     }
-    if ((S.shared || []).some((b) => b.name === name)) {
+    if ((S.shared || []).some((b) => b.name === name) || sharedMenu(name)) {
       S.hidden = [...new Set([...(S.hidden || []), name])];
       await kvSet('hidden', S.hidden);
     }
@@ -476,16 +489,29 @@ function renderChosen(meal, food) {
   page(`<button class="link" id="back">‹ เลือกใหม่</button>
     <div class="card center"><div id="fpic">${foodPic(food, photoOf(food) ? 140 : 72)}</div><h2>${esc(food.n)}</h2><span class="big" id="k"></span>${mineRow ? `<label class="link" style="display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;min-height:44px;cursor:pointer">${CAM}${photoOf(food) ? 'เปลี่ยนรูปเมนู' : 'ถ่ายรูป / แนบรูปเมนู'}<input id="fphoto" type="file" accept="image/*" hidden></label>` : ''}</div>
     ${mineRow ? ingButton('again', 'ครั้งนี้ใส่ไม่เท่าเดิม ปรับวัตถุดิบ') : ''}
+    ${food.menu ? ingButton('fork', 'ของฉันใส่ไม่เท่านี้ ปรับวัตถุดิบ') : ''}
     ${!mineRow && !food.once && !drink && FOODS.some((x) => x.n === food.n) ? ingButton('custom', 'ทำเอง? แก้หรือเพิ่มวัตถุดิบ') : ''}
     ${tops.length ? `<span class="mute">ท็อปปิ้ง (แตะซ้ำได้ 2)</span><div id="tops" style="display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain">${tops.map((t, i) => `<button class="tile" data-t="${i}" style="flex:0 0 auto;white-space:nowrap;padding:10px 16px"></button>`).join('')}</div>` : ''}
     <span class="mute">กินไปเท่าไร</span>${portionButtons()}
     <div class="row"><span class="grow">หรือปรับเอง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
     ${whenFields(meal)}
     <button class="pri" id="save">บันทึก</button>
-    ${mineRow ? `<button type="button" id="rmfood" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบเมนูนี้ออกจากคลัง</button>` : ''}`);
+    ${food.menu && S.me.is_owner ? '<button type="button" class="link" id="unshare">เลิกแชร์ให้ทุกคน (เจ้าของแอป)</button>' : ''}
+    ${mineRow || food.menu ? `<button type="button" id="rmfood" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบเมนูนี้ออกจากคลัง</button>` : ''}`);
   newView();
   bindWhen();
   if ($('#rmfood')) $('#rmfood').onclick = () => deleteOwnFood(food.n);
+  if ($('#unshare')) $('#unshare').onclick = async () => {
+    if (!confirm(`เอา "${food.n}" ออกจากคลังของทุกคนไหม`)) return;
+    try {
+      await q(db.from('shared_menus').delete().eq('id', food.menu.id));
+      S.menus = S.menus.filter((m) => m.id !== food.menu.id);
+      S.tab = 'library';
+      go('library');
+      toast('เลิกแชร์แล้ว');
+    } catch { toast('ไม่สำเร็จ ลองใหม่อีกครั้ง'); }
+  };
+  if ($('#fork')) $('#fork').onclick = () => renderBuild(food.n, (f) => renderChosen(meal, f), () => renderChosen(meal, food), food.menu.items.length ? food.menu.items : [{ label: `${food.n} 1 ที่`, kcal: food.k, p: Number(food.menu.protein) || 0, f: Number(food.menu.fat) || 0 }]);
   const remake = async (row, fallback) => {
     const view = S.view;
     const last = await kvGet('ing:' + row.id, []);
@@ -531,6 +557,7 @@ function renderChosen(meal, food) {
     const name = (food.n + (extra.length ? ' + ' + extra.join(', ') : '') + (qty !== 1 ? ` (×${qty})` : '')).slice(0, 120);
     const logged = await q(db.from('food_logs').insert({ day: S.day, meal: Number($('#meal').value), name, kcal: total() }).select().single());
     if (food.once) await noteMacros(logged, food.once).catch(() => {});
+    if (food.menu?.protein != null) await noteMacros(logged, [Number(food.menu.protein), Number(food.menu.fat) || 0, food.k]).catch(() => {});
     const time = $('#time').value;
     await noteTime(logged, time);
     await noteMeal(S.day, total(), time);
@@ -539,7 +566,7 @@ function renderChosen(meal, food) {
 }
 // ชื่อซ้ำกับเมนูในแอป ของตัวเอง หรือสินค้าที่แชร์ → เสนอชื่อใหม่ให้ คืน null ถ้าผู้ใช้ไม่เอา
 function freeName(n) {
-  const taken = (x) => FOODS.some((f) => f.n === x) || S.own.some((f) => f.name === x) || (S.shared || []).some((f) => f.name === x);
+  const taken = (x) => FOODS.some((f) => f.n === x) || S.own.some((f) => f.name === x) || (S.shared || []).some((f) => f.name === x) || !!sharedMenu(x);
   if (!taken(n)) return n;
   const base = n.replace(/ \(ทำเอง( \d+)?\)$/, '').slice(0, 66);
   let next = `${base} (ทำเอง)`;
@@ -555,11 +582,13 @@ function renderNewFood(name, done, back) {
   $('#nf').onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target.elements;
-    const free = freeName(f.name.value.trim());
+    const typed = f.name.value.trim();
+    const free = freeName(typed);
     if (!free) return f.name.focus();
     const row = await q(db.from('foods').insert({ name: free, kcal: Number(f.kcal.value) }).select().single());
     S.own.push(row);
     await markAdded(row.name);
+    if (free === typed && !/\(ทำเอง/.test(free)) await offerShare(free, row.kcal, null, null, []);
     done({ n: row.name, k: row.kcal, c: -1, i: 'smile', g: '' });
   };
 }
@@ -591,7 +620,7 @@ function renderLibrary() {
     const mineCat = S.cat === CATS.length;
     const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => ((a.c < 0 || a.prod ? 0 : 1) - (b.c < 0 || b.prod ? 0 : 1)) || addedAt(b) - addedAt(a)); // ที่เพิ่มกันเองขึ้นก่อน
     $$('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === S.cat));
-    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${f.prod && f.c !== -1 ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
+    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${(f.prod && f.c !== -1) || f.menu ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
     on('[data-f]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f]); });
   };
   $('#s').oninput = show;

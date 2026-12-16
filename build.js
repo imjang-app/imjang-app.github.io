@@ -78,6 +78,80 @@ const INGREDIENTS = {
   ],
 };
 
+// เมนูที่ยังไม่มีในระบบ: คนแรกที่สร้างเลือกได้ว่าจะแชร์เข้าคลังของทุกคนไหม
+function askShare(name, kcal) {
+  return new Promise((resolve) => {
+    const box = document.createElement('div');
+    box.id = 'shareask';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    const bits = (n, make) => Array.from({ length: n }, (_, i) => make(i)).join('');
+    const colors = ['#c43d3d', '#f5c84c', '#4f8f6b', '#5b86d6', '#e8a08c'];
+    box.innerHTML = `<style>
+      #shareask{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;overflow:hidden;background:radial-gradient(circle at 50% 30%,#ffe3d6,#fffaf6 70%);animation:sh-in .35s ease both}
+      #shareask .snow{position:absolute;top:-30px;color:#e8a08c;animation:sh-fall linear infinite;pointer-events:none}
+      #shareask .gift{width:190px;height:190px;animation:sh-bob 2.2s ease-in-out infinite}
+      #shareask .lid{transform-origin:100px 78px;animation:sh-lid 2.2s ease-in-out infinite}
+      #shareask .heart{opacity:0;animation:sh-heart 2.2s ease-out infinite}
+      #shareask h2{font-size:26px;margin:0;animation:sh-up .5s .15s ease both}
+      #shareask p{margin:0;max-width:300px;animation:sh-up .5s .25s ease both}
+      #shareask .acts{display:flex;flex-direction:column;gap:12px;width:min(340px,100%);margin-top:10px;animation:sh-up .5s .35s ease both;position:relative}
+      #shareask .acts button{min-height:56px}
+      #shareask.sent .gift{animation:sh-fly 1.2s ease-in forwards}
+      #shareask.sent .acts{visibility:hidden}
+      #shareask .conf{position:absolute;left:50%;top:38%;width:10px;height:16px;border-radius:3px;opacity:0;pointer-events:none}
+      #shareask.sent .conf{animation:sh-pop 1.3s ease-out forwards}
+      @keyframes sh-in{from{opacity:0}}
+      @keyframes sh-up{from{opacity:0;transform:translateY(14px)}}
+      @keyframes sh-bob{50%{transform:translateY(-12px) rotate(-3deg)}}
+      @keyframes sh-lid{30%,60%{transform:translateY(-22px) rotate(-10deg)}}
+      @keyframes sh-heart{25%{opacity:1}100%{opacity:0;transform:translateY(-55px)}}
+      @keyframes sh-fall{to{transform:translateY(110vh) rotate(260deg)}}
+      @keyframes sh-fly{25%{transform:scale(1.15) rotate(6deg)}100%{transform:translateY(-75vh) scale(.3) rotate(-25deg);opacity:0}}
+      @keyframes sh-pop{8%{opacity:1}100%{opacity:0;transform:translate(var(--x),var(--y)) rotate(var(--r))}}
+      @media (prefers-reduced-motion:reduce){#shareask,#shareask *{animation:none!important}}
+    </style>
+    ${bits(14, (i) => `<span class="snow" aria-hidden="true" style="left:${(i * 37) % 100}%;font-size:${16 + (i % 4) * 6}px;animation-duration:${6 + (i % 5)}s;animation-delay:-${i * 0.7}s">✻</span>`)}
+    ${bits(28, (i) => `<i class="conf" style="background:${colors[i % 5]};--x:${Math.round(Math.cos(i * 2.4) * (90 + (i % 5) * 35))}px;--y:${Math.round(Math.sin(i * 2.4) * (120 + (i % 4) * 50))}px;--r:${i * 70}deg"></i>`)}
+    <svg class="gift" viewBox="0 0 200 200" aria-hidden="true">
+      <g fill="#e2574c">${[[72, 60, 0], [104, 48, 0.5], [130, 64, 1]].map(([x, y, d]) => `<path class="heart" style="animation-delay:${d}s" transform="translate(${x} ${y})" d="M0 6C-14-6-6-18 0-7C6-18 14-6 0 6z"/>`).join('')}</g>
+      <rect x="42" y="92" width="116" height="88" rx="14" fill="#c43d3d" stroke="#3a1410" stroke-width="5"/>
+      <rect x="88" y="92" width="24" height="88" fill="#f5c84c" stroke="#3a1410" stroke-width="5"/>
+      <circle cx="68" cy="132" r="6" fill="#3a1410"/><circle cx="132" cy="132" r="6" fill="#3a1410"/>
+      <path d="M62 152q10 14 22 1M116 153q12 13 22-1" fill="none" stroke="#3a1410" stroke-width="5" stroke-linecap="round"/>
+      <g class="lid"><rect x="30" y="66" width="140" height="34" rx="12" fill="#e2574c" stroke="#3a1410" stroke-width="5"/>
+        <rect x="88" y="66" width="24" height="34" fill="#f5c84c" stroke="#3a1410" stroke-width="5"/>
+        <path d="M100 64C50 66 50 14 100 50C150 14 150 66 100 64z" fill="#f5c84c" stroke="#3a1410" stroke-width="5" stroke-linejoin="round"/></g>
+    </svg>
+    <h2 id="sht">แชร์เมนูให้เพื่อนไหม</h2>
+    <p id="shp"><b>${esc(name)}</b> · ${num(kcal)} kcal<br><span class="mute">ยังไม่มีในระบบ คุณเป็นคนแรกเลย<br>เพื่อนจะเห็นชื่อ แคล และวัตถุดิบ ไม่เห็นรูป</span></p>
+    <div class="acts"><button class="pri" id="shyes">แชร์ให้เพื่อน</button><button id="shno">เก็บไว้คนเดียว</button></div>`;
+    document.body.appendChild(box);
+    const done = (yes) => { box.remove(); resolve(yes); };
+    box.querySelector('#shno').onclick = () => done(false);
+    box.querySelector('#shyes').onclick = () => resolve.call(null, box);
+  });
+}
+// ถามแล้วแชร์ถ้าผู้ใช้ตกลง เมนูของตัวเองบันทึกไปแล้ว ส่วนนี้พลาดได้
+async function offerShare(name, kcal, protein, fat, items) {
+  const answer = await askShare(name, kcal);
+  if (!answer) return;
+  const box = answer;
+  box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+  try {
+    const row = await q(db.from('shared_menus').insert({ user_id: S.user.id, name, kcal, protein, fat, items }).select().single());
+    S.menus = [...(S.menus || []), row];
+    box.classList.add('sent');
+    box.querySelector('#sht').textContent = 'แชร์แล้ว!';
+    box.querySelector('#shp').textContent = 'ขอบคุณนะ เพื่อน ๆ จะเจอเมนูนี้ในคลังเลย';
+    await new Promise((r) => setTimeout(r, 1700));
+  } catch {
+    toast('แชร์ไม่สำเร็จ แต่เมนูบันทึกไว้ให้คุณแล้ว');
+  }
+  box.remove();
+}
+const sharedMenu = (name) => (S.menus || []).find((m) => m.name === name);
+
 // วัตถุดิบตั้งต้นของเมนูในแอปที่คนทำเองบ่อย [วัตถุดิบ, จำนวน, หน่วย] เอาไปแก้ต่อได้
 const U_G = 'กรัม', U_T = 'ทัพพี', U_S = 'ช้อนโต๊ะ';
 const krapao = (meat) => [['ข้าวสวย', 3, U_T], meat, ['น้ำมัน', 1, U_S], ['ซอสหอยนางรม', 1, U_S], ['น้ำปลา', 1, U_S], ['กระเทียม', 1, U_S], ['พริก', 1, U_S], ['ผักสด', 1, 'กำมือ']];
@@ -228,6 +302,13 @@ function renderBuild(name, done, back, start = [], existing = null) {
       await kvSet('ing:' + existing.id, rows);
       S.myPF = { ...(await kvGet('myfoods', {})), [existing.name]: [p, f, kcal] };
       await kvSet('myfoods', S.myPF);
+      // เมนูที่เราเป็นคนแชร์ไว้ อันกลางเปลี่ยนตาม
+      const menu = sharedMenu(existing.name);
+      if (menu?.user_id === S.user.id) {
+        const next = { kcal, protein: p, fat: f, items: rows };
+        await q(db.from('shared_menus').update(next).eq('id', menu.id));
+        Object.assign(menu, next);
+      }
       done(food);
     } catch {
       if ($('#balways')) $('#balways').disabled = false;
@@ -246,6 +327,7 @@ function renderBuild(name, done, back, start = [], existing = null) {
     if (!rows.length) return toast('ใส่วัตถุดิบอย่างน้อย 1 อย่าง');
     const kcal = Math.round(sum('kcal'));
     if (kcal > 5000) return toast('เกิน 5,000 kcal ลองเช็กจำนวนอีกที');
+    const typed = n;
     n = freeName(n);
     if (!n) return $('#bn').focus();
     $('#bsave').disabled = true;
@@ -257,6 +339,7 @@ function renderBuild(name, done, back, start = [], existing = null) {
       await markAdded(n);
       S.myPF = { ...(await kvGet('myfoods', {})), [n]: [Math.round(sum('p')), Math.round(sum('f')), kcal] };
       await kvSet('myfoods', S.myPF);
+      if (n === typed && !/\(ทำเอง/.test(n)) await offerShare(n, kcal, Math.round(sum('p')), Math.round(sum('f')), rows);
       done({ n: row.name, k: row.kcal, c: -1, i: 'smile', g: '' });
     } finally {
       if ($('#bsave')) $('#bsave').disabled = false;
