@@ -332,6 +332,13 @@ function renderProduct(meal, p, back) {
   let base = p.name.replace(/[+×]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70);
   if (FOODS.some((x) => x.n === base)) base += ' (สินค้า)';
   const remember = async () => {
+    // ค่าที่เจอจากเว็บยังไม่อยู่ในตาราง เก็บตอนนี้ จะได้ขึ้นในคลังของทุกคน
+    if (!p.user_id) {
+      try {
+        p = await q(db.from('barcodes').insert(p).select().single());
+        S.shared = [...(S.shared || []), p];
+      } catch { /* มีคนเก็บไปแล้ว หรือเน็ตหลุด ยังบันทึกลงมื้อต่อได้ */ }
+    }
     S.myPF = { ...(await kvGet('myfoods', {})), [base]: [Number(p.protein), Number(p.fat), p.kcal, Number(p.carb)] };
     await kvSet('myfoods', S.myPF);
   };
