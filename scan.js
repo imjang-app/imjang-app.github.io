@@ -1,0 +1,188 @@
+// สแกนบาร์โค้ดสินค้า: หาในตารางที่เพื่อน ๆ กรอกไว้ก่อน แล้วค่อยถาม Open Food Facts ถ้าไม่มีให้กรอกจากฉลาก
+'use strict';
+let scanLib = null;
+function loadScanLib() {
+  scanLib ||= new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';
+    s.onload = ok;
+    s.onerror = () => { scanLib = null; s.remove(); fail(new Error('load')); };
+    document.head.appendChild(s);
+  });
+  return scanLib;
+}
+const newReader = (id) => new Html5Qrcode(id, {
+  verbose: false,
+  formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8, Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E],
+});
+
+async function findProduct(code) {
+  const rows = await q(db.from('barcodes').select('*').eq('code', code));
+  if (rows[0]) return rows[0];
+  try {
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_th,serving_size,serving_quantity,product_quantity,nutriments`, { signal: AbortSignal.timeout(8000) });
+    const p = (await r.json()).product;
+    const n = p?.nutriments;
+    if (!n || n['energy-kcal_100g'] == null) return null;
+    const grams = Number(p.serving_quantity) || 100;
+    const val = (k, times = 1) => (n[k + '_100g'] == null ? null : Math.round(n[k + '_100g'] * grams * times) / 100);
+    return {
+      code, name: (p.product_name_th || p.product_name || 'สินค้า ' + code).slice(0, 80),
+      serving: Number(p.serving_quantity) ? String(p.serving_size || grams + ' g').slice(0, 60) : '100 g',
+      servings: Math.max(1, Math.min(100, Math.round(((Number(p.product_quantity) || grams) / grams) * 10) / 10)),
+      kcal: Math.round(val('energy-kcal')), protein: val('proteins') || 0, carb: val('carbohydrates') || 0, fat: val('fat') || 0,
+      sugar: val('sugars'), sodium: n.sodium_100g == null ? null : Math.round(val('sodium', 1000)),
+    };
+  } catch { return null; }
+}
+
+// done(code) เมื่ออ่านบาร์โค้ดได้
+function renderScan(meal, back) {
+  page(`<button class="link" id="back">‹ กลับ</button><h1>สแกนบาร์โค้ด</h1>
+    <div class="card"><div id="cam" style="border-radius:16px;overflow:hidden"></div>
+      <span class="mute center" id="msg">กำลังเปิดกล้อง…</span></div>
+    <label class="card" id="shotl" hidden>ถ่ายรูปบาร์โค้ดแทน<input id="shot" type="file" accept="image/*"></label>
+    <form class="card" id="cf"><label>หรือพิมพ์เลขใต้บาร์โค้ด<input id="code" inputmode="numeric" autocomplete="off" placeholder="เช่น 8852046011425"></label><button>ค้นหา</button></form>
+    <div id="shotbox" hidden></div>`);
+  const v = newView();
+  let cam = null, busy = false;
+  const stop = async () => {
+    const c = cam;
+    cam = null;
+    if (c) { try { await c.stop(); } catch { /* ปิดไปแล้ว */ } }
+  };
+  // ออกจากหน้านี้ทางไหนก็ตาม ต้องปิดกล้อง
+  const watch = setInterval(() => { if (v !== S.view || !$('#cam')) { clearInterval(watch); stop(); } }, 500);
+  const found = async (code) => {
+    if (busy) return;
+    busy = true;
+    await stop();
+    $('#msg').textContent = 'กำลังค้นหา ' + code + '…';
+    try {
+      const p = await findProduct(code);
+      if (v !== S.view) return;
+      if (p) renderProduct(meal, p, back);
+      else renderLabelForm(meal, code, back);
+    } catch (e) {
+      busy = false;
+      $('#msg').textContent = 'ค้นหาไม่สำเร็จ เช็กเน็ตแล้วลองใหม่';
+    }
+  };
+  $('#back').onclick = () => { stop(); back(); };
+  $('#cf').onsubmit = (e) => {
+    e.preventDefault();
+    const code = $('#code').value.replace(/\s/g, '');
+    if (!/^\d{8,14}$/.test(code)) return toast('เลขบาร์โค้ดมี 8–14 หลัก');
+    found(code);
+  };
+  $('#shot').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    await stop();
+    $('#msg').textContent = 'กำลังอ่านรูป…';
+    try {
+      await loadScanLib();
+      found(await newReader('shotbox').scanFile(file, false));
+    } catch {
+      $('#msg').textContent = 'อ่านบาร์โค้ดจากรูปไม่ได้ ลองถ่ายใกล้ ๆ ให้ชัด หรือพิมพ์เลข';
+    }
+  };
+  (async () => {
+    try {
+      await loadScanLib();
+      if (v !== S.view || busy) return;
+      cam = newReader('cam');
+      const mineCam = cam;
+      await cam.start({ facingMode: 'environment' }, { fps: 10, qrbox: (w, h) => ({ width: Math.round(w * 0.85), height: Math.round(h * 0.5) }) }, found);
+      if (cam !== mineCam || v !== S.view) { try { await mineCam.stop(); } catch { /* ปิดไปแล้ว */ } return; }
+      $('#msg').textContent = 'เล็งบาร์โค้ดให้อยู่ในกรอบ';
+    } catch {
+      cam = null;
+      if (v === S.view && $('#shotl')) $('#shotl').hidden = false;
+      if (v === S.view && $('#msg') && !busy) $('#msg').textContent = 'เปิดกล้องไม่ได้ ใช้ถ่ายรูปหรือพิมพ์เลขด้านล่างแทนได้';
+    }
+  })();
+}
+
+function renderLabelForm(meal, code, back, old = null) {
+  const b = old || {};
+  const field = (k, label, max, required = true, start = '') => `<label>${label}<input name="${k}" type="number" step="any" min="0" max="${max}" inputmode="decimal" ${required ? 'required' : ''} value="${esc(b[k] ?? start)}"></label>`;
+  page(`<button class="link" id="back">‹ สแกนใหม่</button><h1>${old ? 'แก้ค่าสินค้า' : 'ยังไม่รู้จักสินค้านี้'}</h1>
+    <form class="card" id="lf"><span class="mute">บาร์โค้ด ${esc(code)} · กรอกตามฉลากครั้งเดียว ครั้งหน้าคุณหรือเพื่อนสแกนจะขึ้นเลย</span>
+      <label>ชื่อสินค้า<input name="name" required maxlength="80" placeholder="เช่น น้ำปลาหวาน" value="${esc(b.name || '')}"></label>
+      <label>กินหนึ่งครั้งคือ<input name="serving" required maxlength="60" placeholder="เช่น 1/4 ขวด (50 กรัม)" value="${esc(b.serving || '')}"></label>
+      ${field('servings', 'กินได้กี่ครั้งต่อขวด/ซอง', 100, true, 1)}
+      <h2>ค่าต่อการกินหนึ่งครั้ง</h2>
+      <div class="grid">${field('kcal', 'พลังงาน (kcal)', 5000)}${field('protein', 'โปรตีน (g)', 1000)}${field('carb', 'คาร์บ (g)', 1000)}${field('fat', 'ไขมัน (g)', 1000)}${field('sugar', 'น้ำตาล (g)', 1000, false)}${field('sodium', 'โซเดียม (mg)', 100000, false)}</div>
+      <button class="pri">บันทึกสินค้านี้</button>
+      <span class="mute">ทุกคนที่ใช้แอปจะเห็นค่านี้เมื่อสแกนสินค้าเดียวกัน</span></form>`);
+  newView();
+  $('#back').onclick = () => renderScan(meal, back);
+  $('#lf').onsubmit = async (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    const n = (k) => (d[k] === '' ? null : Number(d[k]));
+    const p = {
+      code, name: d.name.trim(), serving: d.serving.trim(), servings: Math.max(1, n('servings')),
+      kcal: Math.round(n('kcal')), protein: n('protein'), carb: n('carb'), fat: n('fat'), sugar: n('sugar'), sodium: n('sodium'),
+    };
+    if (!p.name || !p.serving) return toast('กรอกชื่อและปริมาณก่อน');
+    const btn = $('#lf .pri');
+    btn.disabled = true;
+    try {
+      const row = old
+        ? await q(db.from('barcodes').update(p).eq('code', code).select().single())
+        : await q(db.from('barcodes').insert(p).select().single());
+      renderProduct(meal, row, back);
+    } catch {
+      btn.disabled = false;
+      toast('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }
+  };
+}
+
+function renderProduct(meal, p, back) {
+  let qty = 1;
+  const all = Number(p.servings) || 1;
+  const fmt = (x) => num(Math.round(x * qty * 10) / 10);
+  const canEdit = p.user_id && (p.user_id === S.user.id || S.me.is_owner);
+  page(`<button class="link" id="back">‹ สแกนใหม่</button>
+    <div class="card center"><h2>${esc(p.name)}</h2><span class="mute">หนึ่งครั้ง = ${esc(p.serving)}</span><span class="big" id="k"></span></div>
+    <div class="card" id="nut"></div>
+    <div class="row"><span class="grow">กินกี่ครั้ง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
+    ${all > 1 ? `<button id="all">กินหมดเลย (${num(all)} ครั้ง)</button>` : ''}
+    <label>มื้อ<select id="meal">${MEALS.map((m, i) => `<option value="${i}" ${i === meal ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+    <button class="pri" id="save">บันทึก</button>
+    ${canEdit ? '<button class="link" id="edit">ค่าไม่ถูก? แก้</button>' : ''}`);
+  newView();
+  const draw = () => {
+    $('#k').textContent = num(Math.round(p.kcal * qty)) + ' kcal';
+    $('#q').textContent = qty;
+    const rows = [['โปรตีน', p.protein, 'g'], ['คาร์บ', p.carb, 'g'], ['น้ำตาล', p.sugar, 'g'], ['ไขมัน', p.fat, 'g'], ['โซเดียม', p.sodium, 'mg']];
+    $('#nut').innerHTML = rows.filter((r) => r[1] != null).map((r) => `<div class="between"><span>${r[0]}</span><b>${fmt(Number(r[1]))} ${r[2]}</b></div>`).join('');
+  };
+  draw();
+  $('#back').onclick = () => renderScan(meal, back);
+  $('#m').onclick = () => { qty = Math.max(0.5, qty - 0.5); draw(); };
+  $('#p').onclick = () => { qty = Math.min(100, qty + 0.5); draw(); };
+  if ($('#all')) $('#all').onclick = () => { qty = all; draw(); };
+  if ($('#edit')) $('#edit').onclick = () => renderLabelForm(meal, p.code, back, p);
+  $('#save').onclick = async () => {
+    $('#save').disabled = true;
+    // ชื่อห้ามมี + หรือ × เพราะใช้คั่นท็อปปิ้งกับจำนวนในรายการที่บันทึก
+    let base = p.name.replace(/[+×]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
+    if (FOODS.some((x) => x.n === base)) base += ' (สินค้า)';
+    try {
+      S.myPF = { ...(await kvGet('myfoods', {})), [base]: [Number(p.protein), Number(p.fat), p.kcal, Number(p.carb)] };
+      await kvSet('myfoods', S.myPF);
+      await q(db.from('food_logs').insert({ day: S.day, meal: Number($('#meal').value), name: base + (qty !== 1 ? ` (×${qty})` : ''), kcal: Math.min(10000, Math.round(p.kcal * qty)) }));
+      S.tab = 'diary';
+      drawNav();
+      renderDiary();
+    } catch {
+      $('#save').disabled = false;
+      toast('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }
+  };
+}

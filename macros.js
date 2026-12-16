@@ -40,5 +40,6 @@ function macrosOf(name) {
     if (v) { p += v[0] * (Number(n) || 1); f += v[1] * (Number(n) || 1); kcal += v[2] * (Number(n) || 1); }
   });
   const q = Number(times) || 1;
+  if (!food && own[3] != null) return { p: p * q, f: f * q, c: own[3] * q }; // สินค้าสแกน รู้คาร์บจากฉลาก
   return { p: p * q, f: f * q, c: Math.max(0, (kcal - 4 * p - 9 * f) / 4) * q };
 }

@@ -295,10 +295,12 @@ async function renderDiary() {
 function renderAdd(meal) {
   page(`<button class="link" id="back">‹ ไดอารี่</button><h1>อาหาร${MEALS[meal]}</h1>
     <input id="s" type="search" placeholder="พิมพ์ชื่อเมนู เช่น กระเพรา" aria-label="พิมพ์ชื่อเมนู">
+    <button id="scan">สแกนบาร์โค้ดสินค้า</button>
     <button id="build">+ สร้างเมนูเอง (ใส่วัตถุดิบ คิดแคลให้)</button>
     <div id="res"></div>`);
   newView();
   $('#back').onclick = renderDiary;
+  $('#scan').onclick = () => renderScan(meal, () => renderAdd(meal));
   $('#build').onclick = () => renderBuild($('#s').value.trim(), (f) => renderChosen(meal, f), () => renderAdd(meal));
   const show = () => {
     const text = $('#s').value.trim();
@@ -371,7 +373,7 @@ function renderLibrary() {
     <input id="s" type="search" placeholder="ค้นหาเมนู เช่น กะเพรา" aria-label="ค้นหาเมนู">
     <div class="grid" style="--n:3;gap:6px">${['ทั้งหมด', ...CATS, 'ของฉัน'].map((c, i) => `<button data-c="${i - 1}" style="padding:0 4px;font-size:14px">${c}</button>`).join('')}</div>
     <span class="mute">แตะเมนูเพื่อบันทึกลงวันนี้</span>
-    <div class="grid" style="--n:3" id="grid"></div><button id="build">+ สร้างเมนูเอง (ใส่วัตถุดิบ คิดแคลให้)</button><button id="new">+ เพิ่มเมนู (รู้แคลอยู่แล้ว)</button>`);
+    <div class="grid" style="--n:3" id="grid"></div><button id="scan">สแกนบาร์โค้ดสินค้า</button><button id="build">+ สร้างเมนูเอง (ใส่วัตถุดิบ คิดแคลให้)</button><button id="new">+ เพิ่มเมนู (รู้แคลอยู่แล้ว)</button>`);
   const show = () => {
     const text = $('#s').value.trim();
     const mineCat = S.cat === CATS.length;
@@ -383,6 +385,7 @@ function renderLibrary() {
   $('#s').oninput = show;
   on('[data-c]', (el) => { S.cat = Number(el.dataset.c); show(); });
   $('#new').onclick = () => renderNewFood('', () => renderLibrary(), renderLibrary);
+  $('#scan').onclick = () => { S.day = today(); renderScan(mealNow(), () => go('library')); };
   $('#build').onclick = () => renderBuild('', () => renderLibrary(), renderLibrary);
   show();
 }
