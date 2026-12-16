@@ -447,7 +447,7 @@ function renderChosen(meal, food) {
     <div class="card center"><div id="fpic">${foodPic(food, photoOf(food) ? 140 : 72)}</div><h2>${esc(food.n)}</h2><span class="big" id="k"></span>${mineRow ? `<label class="link" style="display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;min-height:44px;cursor:pointer">${CAM}${photoOf(food) ? 'เปลี่ยนรูปเมนู' : 'ถ่ายรูป / แนบรูปเมนู'}<input id="fphoto" type="file" accept="image/*" hidden></label>` : ''}</div>
     ${mineRow ? ingButton('again', 'ครั้งนี้ใส่ไม่เท่าเดิม ปรับวัตถุดิบ') : ''}
     ${!mineRow && !drink && FOODS.some((x) => x.n === food.n) ? ingButton('custom', 'ทำเอง? แก้หรือเพิ่มวัตถุดิบ') : ''}
-    ${tops.length ? `<span class="mute">ท็อปปิ้ง (แตะซ้ำได้ 2)</span><div class="grid" style="--n:3">${tops.map((t, i) => `<button class="tile" data-t="${i}"></button>`).join('')}</div>` : ''}
+    ${tops.length ? `<span class="mute">ท็อปปิ้ง (แตะซ้ำได้ 2)</span><div id="tops" style="display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain">${tops.map((t, i) => `<button class="tile" data-t="${i}" style="flex:0 0 auto;white-space:nowrap;padding:10px 16px"></button>`).join('')}</div>` : ''}
     <span class="mute">กินไปเท่าไร</span>${portionButtons()}
     <div class="row"><span class="grow">หรือปรับเอง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
     ${whenFields(meal)}
