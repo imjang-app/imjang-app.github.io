@@ -2,7 +2,9 @@
 // แผนอาหาร และหน้ากลุ่มสุขภาพ
 
 /* ---------- วางแผนอาหาร ---------- */
-const P = { view: 'week', month: null, budget: '', avoid: '', paste: '' };
+const P = { view: 'week', month: null, budget: '', avoid: '', paste: '', clean: false };
+// เมนูในแอปที่นับว่าคลีน: ต้ม นึ่ง ย่าง น้ำมันน้อย ไม่ทอด ไม่หวาน
+const CLEAN = ['กะเพราคลีน', 'ก๋วยเตี๋ยวน้ำใสหมู', 'สุกี้น้ำ', 'ข้าวต้มปลา', 'แกงส้มผักรวม', 'แกงป่า', 'แกงเลียง', 'ต้มยำน้ำใส', 'ต้มจืดเต้าหู้หมูสับ', 'ซุปฟัก', 'ยำทูน่า', 'สลัดอกไก่', 'อกไก่ย่าง', 'ปลาเผา', 'ปลานึ่งมะนาว', 'ผัดผักรวม', 'ไข่ต้ม', 'ไข่ตุ๋น', 'กล้วยน้ำว้า', 'กล้วยหอม', 'แตงโม', 'ฝรั่ง', 'ส้ม', 'อะโวคาโด', 'น้ำเปล่า', 'กาแฟดำ', 'น้ำมะพร้าว', 'นมจืด'];
 const EMPTY_DAY = () => ['', '', '', ''];
 async function renderPlan(mode = 'browse', slot = 0) {
   const v = newView();
@@ -66,16 +68,18 @@ async function renderPlan(mode = 'browse', slot = 0) {
 function renderAi(day, goal, get, save) {
   const prompt = () => {
     const banned = P.avoid.split(/[\s,]+/).filter(Boolean);
-    return `ช่วยจัดเมนูอาหารไทย 1 วัน รวมประมาณ ${goal} kcal${P.budget.trim() ? ' งบ ' + P.budget.trim() : ''}${P.avoid.trim() ? ' ห้ามใส่ ' + P.avoid.trim() : ''} เลือกจากรายการนี้เท่านั้น: ${allFoods().map((f) => f.n).filter((n) => !banned.some((w) => n.includes(w))).join(', ')}\nตอบ 4 บรรทัดเท่านั้น รูปแบบ\nเช้า: ชื่อเมนู\nกลางวัน: ชื่อเมนู\nเย็น: ชื่อเมนู\nว่าง: ชื่อเมนู`;
+    const list = allFoods().filter((f) => (!P.clean || CLEAN.includes(f.n)) && !banned.some((w) => f.n.includes(w)));
+    return `ช่วยจัดเมนูอาหารไทย${P.clean ? 'แบบคลีน (ต้ม นึ่ง ย่าง น้ำมันน้อย ไม่ทอด ไม่หวาน)' : ''} 1 วัน รวมประมาณ ${goal} kcal${P.budget.trim() ? ' งบ ' + P.budget.trim() : ''}${P.avoid.trim() ? ' ห้ามใส่ ' + P.avoid.trim() : ''} เลือกจากรายการนี้เท่านั้น${P.clean ? ' (ในวงเล็บคือ kcal เลือกให้รวมใกล้เป้าที่สุด)' : ''}: ${list.map((f) => (P.clean ? `${f.n} (${f.k})` : f.n)).join(', ')}\nตอบ 4 บรรทัดเท่านั้น รูปแบบ\nเช้า: ชื่อเมนู\nกลางวัน: ชื่อเมนู\nเย็น: ชื่อเมนู\nว่าง: ชื่อเมนู`;
   };
   const step = (n, t) => `<div class="row"><span class="num">${n}</span><h2>${t}</h2></div>`;
   page(`${header('ให้ AI คิดเมนู', 'สำหรับ ' + thDate(day), null, false)}<button class="link" id="close">‹ แผนอาหาร</button>
-    ${step(1, 'บอกเงื่อนไข')}<input id="budget" placeholder="งบต่อวัน เช่น 200 บาท" aria-label="งบต่อวัน" value="${esc(P.budget)}"><input id="avoid" placeholder="ไม่กิน / แพ้ เช่น กุ้ง" aria-label="ไม่กินหรือแพ้" value="${esc(P.avoid)}">
+    ${step(1, 'บอกเงื่อนไข')}<div class="seg"><button data-clean="">ทั่วไป</button><button data-clean="1">คลีน</button></div><input id="budget" placeholder="งบต่อวัน เช่น 200 บาท" aria-label="งบต่อวัน" value="${esc(P.budget)}"><input id="avoid" placeholder="ไม่กิน / แพ้ เช่น กุ้ง" aria-label="ไม่กินหรือแพ้" value="${esc(P.avoid)}">
     ${step(2, 'คัดลอกคำสั่ง')}<textarea id="prompt" readonly rows="5" aria-label="คำสั่งสำหรับ AI"></textarea><button class="pri" id="docopy">คัดลอก</button>
     ${step(3, 'เปิด AI แล้ววางคำสั่ง')}<div class="grid" style="--n:3">${[['ChatGPT', 'https://chatgpt.com/'], ['Gemini', 'https://gemini.google.com/'], ['Claude', 'https://claude.ai/new']].map(([t, u]) => `<a class="card center" href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`).join('')}</div>
     ${step(4, 'วางคำตอบกลับมา')}<textarea id="paste" rows="4" placeholder="เช้า: ...&#10;กลางวัน: ..." aria-label="วางคำตอบจาก AI">${esc(P.paste)}</textarea><div id="picks" class="col"></div>
     <span class="tiny">แอปตัดเฉพาะเมนูที่ชื่อมีคำที่คุณแพ้ ส่วนผสมข้างในอาจยังมี ตรวจเองก่อนกินทุกครั้ง</span>`);
   const draw = () => {
+    $$('[data-clean]').forEach((b) => b.classList.toggle('on', !!b.dataset.clean === P.clean));
     $('#prompt').value = prompt();
     const picks = [];
     P.paste.split('\n').forEach((line) => {
@@ -87,6 +91,7 @@ function renderAi(day, goal, get, save) {
     if ($('#apply')) $('#apply').onclick = async () => { const a = get(day).slice(); picks.forEach((p) => { a[p.i] = p.name; }); await save(day, a); P.paste = ''; renderPlan(); };
   };
   ['budget', 'avoid', 'paste'].forEach((k) => { $('#' + k).oninput = (e) => { P[k] = e.target.value; draw(); }; });
+  on('[data-clean]', (el) => { P.clean = !!el.dataset.clean; draw(); });
   $('#close').onclick = () => renderPlan();
   $('#docopy').onclick = async () => {
     try { await navigator.clipboard.writeText(prompt()); toast('คัดลอกแล้ว'); } catch { $('#prompt').select(); toast('กดคัดลอกจากกล่องข้อความเอง'); }
