@@ -430,7 +430,18 @@ async function renderWorkout() {
     <span class="mute">${aer < 150 ? 'เดินเร็วเพิ่มอีก ' + (150 - aer) + ' นาทีในสัปดาห์นี้' : 'ครบเกณฑ์แล้ว เก่งมาก'}</span><button class="link" data-back="refs">เกณฑ์มาจากไหน</button>`);
   on('[data-days]', async (el) => { await kvSet('workout', { ...w, days: Number(el.dataset.days) }); renderWorkout(); });
 }
-let actCat = 0;
+// กิจกรรมเพิ่มเติมจากตาราง METy (ค่า MET สำหรับเด็กและวัยรุ่น) แยกลงหมวดเดิม
+const MORE_ACTS = {
+  walk: [['เดิน 3.2 กม./ชม.', 3.4], ['เดิน 4.0 กม./ชม.', 3.7], ['เดิน 4.8 กม./ชม.', 4.5], ['เดิน 5.6 กม./ชม.', 5.5], ['เดิน 6.4 กม./ชม.', 6.0]],
+  jog: [['วิ่งจ็อกกิ้งช้า', 6.7], ['วิ่งจ็อกกิ้งทั่วไป', 8.4], ['วิ่งจ็อกกิ้งเร็ว', 8.8], ['วิ่ง 5.6 กม./ชม.', 8.0], ['วิ่ง 6.4 กม./ชม.', 8.3], ['วิ่ง 7.2 กม./ชม.', 8.6], ['วิ่ง 8.0 กม./ชม.', 9.3], ['เกมวิ่งออกกำลังกาย', 7.7]],
+  bike: [['ว่ายน้ำทั่วไป', 8.6], ['ว่ายน้ำฟรีสไตล์ 0.9 เมตรต่อวินาที', 8.8], ['ว่ายน้ำฟรีสไตล์ 1.0 เมตรต่อวินาที', 9.2], ['ว่ายน้ำฟรีสไตล์ 1.1 เมตรต่อวินาที', 10.1], ['ระบำใต้น้ำ', 9.5]],
+  dumbbell: [['กระโดดเชือก', 7.4], ['กระโดดตบ', 4.8], ['ยิมนาสติก', 2.7], ['ออกกำลังกายด้วยดัมเบล', 2.9], ['Bench Press', 1.8], ['Leg Press', 2.7]],
+  dance: [['เต้นแอโรบิก', 4.8], ['เกมเต้นออกกำลังกาย', 5.0]],
+  ball: [['ฟุตบอล', 8.7], ['ฝึกเลี้ยงฟุตบอล', 5.8], ['บาสเกตบอล', 7.5], ['วอลเลย์บอล', 5.3], ['แฮนด์บอล', 5.8], ['มินิฮอกกี้', 3.6], ['คิกบอล', 8.6], ['อัลติเมตฟริสบี', 6.1], ['รับส่งลูกบอล', 4.1], ['เทนนิส', 6.7], ['ปิงปอง', 4.2], ['มินิกอล์ฟ', 3.9], ['โบว์ลิ่ง', 5.7], ['อินไลน์สเกต', 5.4], ['สกี', 6.2], ['เกมโบว์ลิ่งเคลื่อนไหว', 2.5], ['เกมบาสเกตบอลเคลื่อนไหว', 2.6], ['เกมกอล์ฟเคลื่อนไหว', 2.4]],
+  glove: [['ซ้อมมวยกับกระสอบทราย', 5.1]],
+};
+for (const [icon, , list] of ACTS) for (const a of MORE_ACTS[icon] || []) if (!list.some(([n]) => n === a[0])) list.push(a);
+let actCat = 0, actPick = '';
 async function renderExercise() {
   const v = newView();
   const day = S.day;
@@ -440,11 +451,24 @@ async function renderExercise() {
   page(`${header('ออกกำลังกาย', thDate(day, { weekday: 'long', day: 'numeric', month: 'short' }), 'health', false)}${trackbar('workout')}${seg('exercise')}
     <div class="between"><button id="prev" aria-label="วันก่อนหน้า">‹</button><span class="acc">${num(rows.reduce((a, x) => a + x.kcal, 0))} kcal</span><button id="next" aria-label="วันถัดไป">›</button></div>
     <label>วันที่ออก (เลือกย้อนหลังได้)<input type="date" id="exdate" value="${day}" max="${today()}"></label>
-    <div class="grid" style="--n:4">${ACTS.map(([i, t], k) => `<button class="tile ${k === actCat ? 'on' : ''}" data-cat="${k}">${pic(i, 44)}<span>${t}</span></button>`).join('')}</div>
-    <form id="mf" class="card"><label>กิจกรรม<select name="a">${list.map(([name], i) => `<option value="${i}">${name}</option>`).join('')}</select></label>
+    <label>ค้นหาชนิดกีฬา<input type="search" id="acq" autocomplete="off" placeholder="เช่น แบด ว่ายน้ำ วิ่ง"></label>
+    <div id="acres" class="col" style="gap:6px" aria-live="polite"></div>
+    <details id="acats"><summary class="tiny" style="min-height:40px;display:flex;align-items:center;justify-content:center">หรือเลือกตามหมวด</summary><div class="grid" style="--n:4">${ACTS.map(([i, t], k) => `<button type="button" class="tile ${k === actCat ? 'on' : ''}" data-cat="${k}">${pic(i, 44)}<span>${t}</span></button>`).join('')}</div></details>
+    <form id="mf" class="card"><label>กิจกรรม<select name="a">${list.map(([name], i) => `<option value="${i}" ${name === actPick ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
     <label>กี่นาที<input name="min" type="number" min="1" max="600" value="30" required></label><button class="pri">บันทึก</button><span class="tiny">แคลประมาณจากค่า MET และน้ำหนักของคุณ</span></form>
     <div class="card">${rows.map((x) => `<div class="row"><span class="grow">${esc(x.name)} · ${x.minutes} นาที</span><span class="mute">${num(x.kcal)} kcal</span><button class="link" data-del="${x.id}" aria-label="ลบ">✕</button></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>`);
-  on('[data-cat]', (el) => { actCat = Number(el.dataset.cat); renderExercise(); });
+  on('[data-cat]', async (el) => { actCat = Number(el.dataset.cat); actPick = ''; await renderExercise(); if ($('#acats')) $('#acats').open = true; });
+  $('#acq').oninput = (e) => {
+    const t = e.target.value.trim().toLowerCase();
+    const hits = t ? ACTS.flatMap(([icon, , l], k) => l.filter(([n]) => n.toLowerCase().includes(t)).map(([n]) => ({ icon, k, n }))).slice(0, 25) : [];
+    $('#acres').innerHTML = hits.map((h, i) => `<button type="button" class="row" data-hit="${i}" style="gap:10px;justify-content:flex-start;text-align:left;border-radius:20px;padding:6px 12px">${pic(h.icon, 38)}<span class="grow">${esc(h.n)}</span></button>`).join('') || (t ? '<span class="mute center">ไม่เจอ ลองคำอื่น หรือเลือกตามหมวด</span>' : '');
+    on('[data-hit]', async (el) => {
+      const h = hits[el.dataset.hit];
+      actCat = h.k; actPick = h.n;
+      await renderExercise();
+      $('#mf')?.scrollIntoView({ block: 'center' });
+    });
+  };
   $('#exdate').onchange = (e) => { const d = e.target.value; if (!d || d > today()) { e.target.value = day; return; } S.day = d; renderExercise(); };
   $('#prev').onclick = () => { S.day = addDays(day, -1); renderExercise(); };
   $('#next').onclick = () => { S.day = addDays(day, 1); renderExercise(); };
