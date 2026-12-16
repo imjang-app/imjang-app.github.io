@@ -480,7 +480,8 @@ function renderLabelFood(meal, back, ai = null) {
       <h2>ค่าต่อหนึ่งหน่วยบริโภค</h2>
       <div class="grid">${field('kcal', 'พลังงาน (kcal)', true)}${field('protein', 'โปรตีน (g)')}${field('carb', 'คาร์บ (g)')}${field('fat', 'ไขมัน (g)')}${field('sugar', 'น้ำตาล (g)')}${field('sodium', 'โซเดียม (mg)')}${field('chol', 'คอเลสเตอรอล (mg)')}${field('fiber', 'ใยอาหาร (g)')}</div>
       <span class="mute">ช่องไหนฉลากไม่มี เว้นว่างไว้ได้</span>
-      <button class="pri">บันทึกสินค้านี้</button></form>`);
+      <button class="pri">บันทึกว่ากิน + เก็บเข้าคลัง</button>
+      <button id="keep" data-only="1">เก็บเข้าคลังอย่างเดียว</button></form>`);
   newView();
   $('#back').onclick = back;
   const form = $('#of');
@@ -514,8 +515,9 @@ function renderLabelFood(meal, back, ai = null) {
     if (!typed) return toast('ตั้งชื่อก่อน');
     const name = freeName(typed);
     if (!name) return f.namedItem('name').focus();
-    const btn = form.querySelector('.pri');
-    btn.disabled = true;
+    const only = !!e.submitter?.dataset.only;
+    const btns = [...form.querySelectorAll('button')], btn = btns[0];
+    btns.forEach((b) => { b.disabled = true; });
     try {
       const kcal = Math.round(n('kcal'));
       const row = await q(db.from('foods').insert({ name, kcal }).select().single());
@@ -534,9 +536,13 @@ function renderLabelFood(meal, back, ai = null) {
       }
       await markAdded(name);
       if (name === typed) await offerShare(name, kcal, n('protein'), n('fat'), [{ label: `${name} 1 หน่วยบริโภค`, kcal, p: n('protein'), f: n('fat'), nu, serv }]);
-      renderChosen(meal, { n: name, k: kcal, c: -1, i: 'smile', g: '' });
+      if (only) { toast(`เก็บ ${name} เข้าคลังแล้ว`); return back(); }
+      await quickLog({ n: name, k: kcal }, meal, btn);
+      S.tab = 'diary';
+      drawNav();
+      renderDiary();
     } catch {
-      btn.disabled = false;
+      btns.forEach((b) => { b.disabled = false; });
       toast('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
     }
   };
