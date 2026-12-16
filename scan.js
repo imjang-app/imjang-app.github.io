@@ -393,6 +393,8 @@ function parseLabel(text) {
     fat: find(/ไขมันทังหมด|total fat|ไขมัน/, G, /อิมตัว|saturated|จากไขมัน/),
     sugar: find(/นาตาล|sugar/, G, /ทราย/),
     sodium: find(/[ซช]เดียม|sodium/, MG),
+    chol: find(/เลสเตอรอล|cholesterol/, MG),
+    fiber: find(/ใยอาหาร|fiber|fibre/, G),
     serving: size ? `${size[1]} ${/มล|มิลลิ|ml/.test(size[2]) ? 'มล.' : 'กรัม'}` : null,
   };
 }
@@ -428,7 +430,7 @@ function bindLabel(form, after = () => {}) {
     try {
       const got = await readLabel(file);
       if (!msg.isConnected) return;
-      const keys = ['kcal', 'protein', 'carb', 'fat', 'sugar', 'sodium'];
+      const keys = ['kcal', 'protein', 'carb', 'fat', 'sugar', 'sodium', 'chol', 'fiber'];
       const n = keys.filter((k) => got[k] != null && form.namedItem(k)).length;
       keys.forEach((k) => { const el = form.namedItem(k); if (el) el.value = got[k] ?? ''; });
       after(got);
@@ -445,7 +447,8 @@ function renderLabelFood(meal, back) {
     ${labelPicker()}
     <form class="card" id="of"><label>ชื่อสินค้า<input name="name" required maxlength="80" placeholder="เช่น หมูกระจก"></label>
       <h2 id="per">ค่าต่อหนึ่งหน่วยบริโภค</h2>
-      <div class="grid">${field('kcal', 'พลังงาน (kcal)', true)}${field('protein', 'โปรตีน (g)')}${field('carb', 'คาร์บ (g)')}${field('fat', 'ไขมัน (g)')}</div>
+      <div class="grid">${field('kcal', 'พลังงาน (kcal)', true)}${field('protein', 'โปรตีน (g)')}${field('carb', 'คาร์บ (g)')}${field('fat', 'ไขมัน (g)')}${field('sugar', 'น้ำตาล (g)')}${field('sodium', 'โซเดียม (mg)')}${field('chol', 'คอเลสเตอรอล (mg)')}${field('fiber', 'ใยอาหาร (g)')}</div>
+      <span class="mute">ช่องไหนฉลากไม่มี เว้นว่างไว้ได้</span>
       <button class="pri">บันทึกสินค้านี้</button></form>`);
   newView();
   $('#back').onclick = back;
@@ -466,8 +469,13 @@ function renderLabelFood(meal, back) {
       S.own.push(row);
       S.myPF = { ...(await kvGet('myfoods', {})), [name]: [n('protein'), n('fat'), kcal, n('carb')] };
       await kvSet('myfoods', S.myPF);
+      const nu = ['sugar', 'sodium', 'chol', 'fiber'].map((k) => (f.namedItem(k).value === '' ? null : n(k)));
+      if (nu.some((x) => x != null)) {
+        S.myNU = { ...(await kvGet('mynu', {})), [name]: nu };
+        await kvSet('mynu', S.myNU);
+      }
       await markAdded(name);
-      if (name === typed) await offerShare(name, kcal, n('protein'), n('fat'), []);
+      if (name === typed) await offerShare(name, kcal, n('protein'), n('fat'), [{ label: `${name} 1 หน่วยบริโภค`, kcal, p: n('protein'), f: n('fat'), nu }]);
       renderChosen(meal, { n: name, k: kcal, c: -1, i: 'smile', g: '' });
     } catch {
       btn.disabled = false;

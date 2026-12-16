@@ -53,8 +53,8 @@ function nutrientsOf(name) {
   const m = name.match(/^(.*?)(?: \+ (.*?))?(?: \(×([\d.]+)\))?$/);
   if (!m) return null;
   const [, base, tops, times] = m;
-  let v = NU[base];
-  if (!v) {
+  let v = NU[base] || S.myNU?.[base] || (S.menus || []).find((x) => x.name === base)?.items?.[0]?.nu;
+  if (!Array.isArray(v)) {
     const p = (S.shared || []).find((b) => b.name === base); // สินค้า: ฉลากมีแค่น้ำตาลกับโซเดียม
     if (!p || (p.sugar == null && p.sodium == null)) return null;
     v = [p.sugar == null ? null : Number(p.sugar), p.sodium == null ? null : Number(p.sodium), null, null];

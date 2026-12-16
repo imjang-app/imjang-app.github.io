@@ -257,7 +257,7 @@ async function renderHome() {
          <div class="tiny center">${diet.kcal || diet.p || diet.c != null || diet.f ? 'ใช้เป้าที่ตั้งเอง · ' : ''}ค่าประมาณ ไม่ได้วัดจริง${missing ? ' · ไม่รวม ' + missing + ' รายการที่ไม่มีข้อมูล' : ''}</div></div>
       <div class="col slide"><div class="col center">${ring(150, (glasses * ml) / 2000, 'var(--p)', num(glasses * ml), '/ 2,000 มล.')}<div class="row"><button id="wm" aria-label="ลดน้ำ ${ml} มล.">−</button>${pic('water', 40)}<button id="wp" class="pri" aria-label="เพิ่มน้ำ ${ml} มล.">+ ${num(ml)} มล.</button></div></div>
          <div class="grid" style="--n:4">${nu(0, 'sugar', 'น้ำตาล', 'g', 'ไม่เกิน 24 g', 24)}${nu(1, 'salt', 'โซเดียม', 'mg', 'ไม่เกิน 2,000', 2000)}${nu(2, 'egg', 'คอเลสฯ', 'mg', 'ติดตามไว้', Infinity)}${nu(3, 'veg', 'ใยอาหาร', 'g', 'อย่างน้อย 25 g', Infinity)}</div>
-         <div class="tiny center">ค่าประมาณ · สินค้านับได้แค่น้ำตาลกับโซเดียม${foods.length > nutri.length ? ' · ไม่รวม ' + (foods.length - nutri.length) + ' รายการที่ไม่มีข้อมูล' : ''}</div></div>`;
+         <div class="tiny center">ค่าประมาณ · นับเท่าที่มีข้อมูล${foods.length > nutri.length ? ' · ไม่รวม ' + (foods.length - nutri.length) + ' รายการที่ไม่มีข้อมูล' : ''}</div></div>`;
     $('#big').scrollLeft = homePage * pageWidth();
     markDot();
     if ($('#body')) $('#body').onclick = () => go('body');
@@ -780,7 +780,7 @@ async function start(user, skipIntro = false) {
   S.user = user;
   S.me = await q(db.from('profiles').select('*').eq('id', user.id).single());
   await q(db.from('profiles').update({ last_seen: today() }).eq('id', user.id));
-  S.hidden = await kvGet('hidden', []);
+  [S.hidden, S.myNU] = await Promise.all([kvGet('hidden', []), kvGet('mynu', {})]);
   const [body, own, extra, look, diet, myPF] = await Promise.all([q(mine('body')), q(mine('foods').order('id')), kvGet('extra', {}), kvGet('look', null), kvGet('diet', { lift: false }), kvGet('myfoods', {})]);
   S.myPF = myPF;
   S.added = await kvGet('added', {});
