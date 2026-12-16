@@ -57,7 +57,57 @@ function renderScale() {
   };
 }
 
+// เปิดลิงก์บนมือถือครั้งแรก: ให้เอาไว้หน้าจอโฮมก่อนสมัคร ไม่งั้นต้องสมัครและดูคลิปสองรอบ
+// (บน iPhone แอปในหน้าจอโฮมเก็บข้อมูลแยกจาก Safari)
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  if ($('#gateinstall')) $('#gateinstall').hidden = false;
+});
+window.addEventListener('appinstalled', () => { if ($('#gatedone')) $('#gatedone').hidden = false; });
+const needInstall = () => !installed() && (isIOS() || /android/i.test(navigator.userAgent));
+function renderGate() {
+  $('#nav').hidden = true;
+  newView();
+  const ua = navigator.userAgent, android = /android/i.test(ua);
+  const line = /\bLine\//i.test(ua), social = !line && /FBAN|FBAV|FB_IAB|Instagram|Messenger|TikTok|musical_ly/i.test(ua);
+  const app = android ? 'Chrome' : 'Safari';
+  const steps = (list) => `<div class="card"><ol style="margin:0;padding-left:22px;line-height:2.2">${list.map((x) => `<li>${x}</li>`).join('')}</ol></div>`;
+  let body;
+  if (line) {
+    const out = new URL(location.href);
+    out.searchParams.set('openExternalBrowser', '1');
+    body = `<p class="center">ตอนนี้เปิดอยู่ใน <b>LINE</b> ซึ่งติดตั้งแอปไม่ได้</p>
+      <a id="gateout" href="${esc(out.href)}" style="display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:28px;background:var(--acc);color:#fff;font-weight:600;text-decoration:none">เปิดใน ${app}</a>`;
+  } else if (social) {
+    body = `<p class="center">ตอนนี้เปิดอยู่ในแอปอื่น ซึ่งติดตั้งไม่ได้<br>กดคัดลอกลิงก์ แล้วเอาไปวางเปิดใน <b>${app}</b></p>
+      <button class="pri" id="gatecopy">คัดลอกลิงก์</button>`;
+  } else if (android) {
+    body = `<button class="pri" id="gateinstall" ${installPrompt ? '' : 'hidden'}>ติดตั้งแอป</button>
+      ${steps(['แตะ <b>⋮</b> มุมขวาบน', 'เลือก <b>เพิ่มลงในหน้าจอหลัก</b> หรือ <b>ติดตั้งแอป</b>', 'แตะ <b>ติดตั้ง</b>', 'กลับไปหน้าจอ แล้ว<b>เปิดจากไอคอนอิ่มจัง</b>'])}`;
+  } else {
+    body = steps(['แตะปุ่ม <b>แชร์</b> <svg aria-label="รูปปุ่มแชร์" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-4px;color:var(--acc)"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg> (ถ้าไม่เห็น แตะ <b>⋯</b> ก่อน)', 'เลื่อนลง เลือก <b>เพิ่มไปยังหน้าจอโฮม</b>', 'แตะ <b>เพิ่ม</b> มุมขวาบน', 'กลับไปหน้าจอ แล้ว<b>เปิดจากไอคอนอิ่มจัง</b>']);
+  }
+  page(`<div class="col center"><img src="icon-512.png" alt="" width="104" height="104" style="border-radius:26px">
+      <h1>เอาอิ่มจังไว้หน้าจอก่อนนะ</h1><span class="mute">ทำครั้งเดียว แล้วค่อยสมัครในแอป จะได้ไม่ต้องสมัครซ้ำ</span></div>
+    ${body}
+    <p class="center acc" id="gatedone" hidden><b>ติดตั้งแล้ว! ปิดหน้านี้ แล้วเปิดจากไอคอนอิ่มจังได้เลย</b></p>`);
+  window.scrollTo(0, 0);
+  if ($('#gateinstall')) $('#gateinstall').onclick = async () => {
+    const e = installPrompt;
+    if (!e) return;
+    installPrompt = null;
+    $('#gateinstall').hidden = true;
+    e.prompt();
+  };
+  if ($('#gatecopy')) $('#gatecopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(location.origin + location.pathname); toast('คัดลอกแล้ว ไปวางใน ' + app); } catch { toast('คัดลอกไม่ได้ พิมพ์ ' + location.host + ' ใน ' + app); }
+  };
+}
+
 function renderAuth() {
+  if (needInstall()) return renderGate();
   $('#nav').hidden = true;
   newView();
   page(`
