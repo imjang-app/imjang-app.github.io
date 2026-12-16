@@ -32,7 +32,8 @@ const foodPic = (f, size) => (photoOf(f)
 // รูปของรายการที่บันทึกไว้ (ชื่ออาจมีท็อปปิ้งหรือจำนวนต่อท้าย)
 function logPic(name, size) {
   const base = name.replace(/ \(×[\d.]+\)$/, '').split(' + ')[0];
-  const f = allFoods().find((x) => x.n === base);
+  const b = (S.shared || []).find((x) => x.name === base);
+  const f = allFoods().find((x) => x.n === base) || (b && { n: base, prod: b });
   return f && photoOf(f) ? foodPic(f, size) : icon(foodByName(name), size);
 }
 // รูปเมนูของฉัน เก็บใน kv ทีละรูป (kv รับค่าได้ไม่เกิน ~30KB)
@@ -501,7 +502,7 @@ function renderProduct(meal, p, back) {
     <button class="pri" id="save">กินแล้ว บันทึกเลย</button>
     <button id="keep">ยังไม่ได้กิน เก็บเข้าคลังไว้ก่อน</button>
     ${canEdit ? '<button class="link" id="edit">แก้ค่า หรือใส่รูป</button>' : ''}
-    ${S.own.some((x) => x.name === p.name) ? `<button type="button" id="rmfood" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบเมนูนี้ออกจากคลัง</button>` : ''}`);
+    ${S.own.some((x) => x.name === p.name) || (p.user_id === S.user.id && !(S.hidden || []).includes(p.name)) ? `<button type="button" id="rmfood" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบเมนูนี้ออกจากคลัง</button>` : ''}`);
   newView();
   if ($('#rmfood')) $('#rmfood').onclick = () => deleteOwnFood(p.name);
   const draw = () => {
@@ -528,6 +529,12 @@ function renderProduct(meal, p, back) {
         p = await q(db.from('barcodes').insert(p).select().single());
         S.shared = [...(S.shared || []), p];
       } catch { /* มีคนเก็บไปแล้ว หรือเน็ตหลุด ยังบันทึกลงมื้อต่อได้ */ }
+    }
+    // สินค้าที่คนอื่นเคยกรอกไว้ เก็บเข้าคลังของเราเอง · ที่เคยลบไปแล้วเอากลับมา
+    if (p.user_id && p.user_id !== S.user.id && !S.own.some((x) => x.name === base)) S.own.push(await q(db.from('foods').insert({ name: base, kcal: p.kcal }).select().single()));
+    if ((S.hidden || []).includes(p.name)) {
+      S.hidden = S.hidden.filter((x) => x !== p.name);
+      await kvSet('hidden', S.hidden);
     }
     S.myPF = { ...(await kvGet('myfoods', {})), [base]: [Number(p.protein), Number(p.fat), p.kcal, Number(p.carb)] };
     await kvSet('myfoods', S.myPF);

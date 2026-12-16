@@ -168,7 +168,8 @@ function bindBody(after) {
 // คลัง = เมนูมาตรฐาน + เมนูของฉัน + สินค้าที่ใครก็ได้สแกนไว้ (c: -2)
 const allFoods = () => FOODS.concat(
   S.own.map((x) => ({ n: x.name, k: x.kcal, c: -1, i: 'smile', g: '', prod: (S.shared || []).find((b) => b.name === x.name) })),
-  (S.shared || []).filter((b) => !S.own.some((x) => x.name === b.name)).map((b) => ({ n: b.name, k: b.kcal, c: { 'อาหาร': 0, 'ขนม': 5, 'เครื่องดื่ม': 6 }[productType(b.serving)] ?? -2, i: 'smile', g: '', prod: b })),
+  // คลังเป็นของใครของมัน: สินค้าในตารางกลางขึ้นเฉพาะที่ตัวเองเพิ่มและยังไม่ได้ลบออก (ตารางกลางยังใช้ค้นตอนสแกน)
+  (S.shared || []).filter((b) => b.user_id === S.user.id && !(S.hidden || []).includes(b.name) && !S.own.some((x) => x.name === b.name)).map((b) => ({ n: b.name, k: b.kcal, c: { 'อาหาร': 0, 'ขนม': 5, 'เครื่องดื่ม': 6 }[productType(b.serving)] ?? -2, i: 'smile', g: '', prod: b })),
 );
 // เวลาที่เพิ่มเข้าคลัง: สินค้าใช้ created_at ส่วนเมนูของฉันจำเวลาไว้ใน kv (ของเก่าที่ไม่มีเวลา เรียงตาม id)
 const addedAt = (f) => {
@@ -205,7 +206,7 @@ async function renderHome() {
   // น้ำหนักรายวันเก็บแยกเป็นรายเดือน จะได้เทียบกับครั้งก่อนได้
   const monthKey = 'weight:' + day.slice(0, 7);
   const lastMonthKey = 'weight:' + addDays(day.slice(0, 8) + '01', -1).slice(0, 7);
-  const [times, foods, water, diet, weights, lastMonth, fast] = await Promise.all([logTimes(day), q(mine('food_logs').eq('day', day).order('id')), q(mine('water_logs').eq('day', day)), kvGet('diet', { lift: false }), kvGet(monthKey, {}), kvGet(lastMonthKey, {}), kvGet('if', { plan: 2, start: 12, since: null }), S.shared || loadShared()]);
+  const [times, foods, water, diet, weights, lastMonth, fast, , savedPF] = await Promise.all([logTimes(day), q(mine('food_logs').eq('day', day).order('id')), q(mine('water_logs').eq('day', day)), kvGet('diet', { lift: false }), kvGet(monthKey, {}), kvGet(lastMonthKey, {}), kvGet('if', { plan: 2, start: 12, since: null }), S.shared || loadShared(), logMacros(day)]);
   const { ml } = await kvGet('water', { ml: 250 }); // ขนาดแก้ว/ขวดที่ผู้ใช้ตั้งเอง
   if (v !== S.view) return;
   const history = { ...lastMonth, ...weights };
@@ -227,7 +228,7 @@ async function renderHome() {
     return `<div class="col center" style="gap:2px">${pic(k, 36)}<span style="font-size:12px">${name}</span><b${has.length && sum > max ? ' style="color:var(--acc)"' : ''}>${has.length ? `${num(sum)} ${unit}` : '—'}</b><span class="tiny">${note}</span></div>`;
   };
   // โปรตีน คาร์บ ไขมัน: เป้าคิดจากน้ำหนักและเป้าแคล ส่วนในอาหารเป็นค่าประมาณ
-  const known = foods.map((x) => macrosOf(x.name)).filter(Boolean);
+  const known = foods.map((x) => macrosOfLog(x, savedPF)).filter(Boolean);
   const got = (k) => known.reduce((a, x) => a + x[k], 0);
   S.diet = diet;
   let { protein, carb, fat } = macroGoals(diet);
@@ -338,10 +339,39 @@ async function deleteOwnFood(name) {
       await q(db.from('foods').delete().eq('id', row.id));
       S.own = S.own.filter((x) => x.id !== row.id);
     }
+    if ((S.shared || []).some((b) => b.name === name)) {
+      S.hidden = [...new Set([...(S.hidden || []), name])];
+      await kvSet('hidden', S.hidden);
+    }
   } catch { return toast('ลบไม่สำเร็จ ลองใหม่อีกครั้ง'); }
   S.tab = 'library';
   go('library');
   toast('ลบออกจากคลังแล้ว');
+}
+// โปรตีน/ไขมันเฉพาะรายการ (เมนูที่ปรับสัดส่วน) เก็บใน kv รายเดือน { id: [โปรตีน, ไขมัน, แคลตอนนั้น] }
+const logMacros = (day) => kvGet('logpf:' + day.slice(0, 7), {});
+async function noteMacros(row, pf) {
+  const all = await logMacros(row.day);
+  all[row.id] = pf;
+  await kvSet('logpf:' + row.day.slice(0, 7), all);
+}
+function macrosOfLog(row, saved) {
+  const o = saved[row.id];
+  if (!o) return macrosOf(row.name);
+  const k = o[2] ? row.kcal / o[2] : 1, p = o[0] * k, f = o[1] * k;
+  return { p, f, c: Math.max(0, (row.kcal - 4 * p - 9 * f) / 4) };
+}
+// ก่อนเปลี่ยนสูตรของเมนู จำค่าเดิมให้มื้อที่เคยบันทึกไว้ จะได้ไม่เปลี่ยนย้อนหลัง
+async function freezeMacros(name) {
+  const logs = (await q(mine('food_logs'))).filter((x) => x.name.replace(/ \(×[\d.]+\)$/, '').split(' + ')[0] === name);
+  for (const month of new Set(logs.map((x) => x.day.slice(0, 7)))) {
+    const all = await kvGet('logpf:' + month, {});
+    logs.filter((x) => x.day.startsWith(month) && !all[x.id]).forEach((x) => {
+      const m = macrosOf(x.name);
+      if (m) all[x.id] = [Math.round(m.p * 10) / 10, Math.round(m.f * 10) / 10, x.kcal];
+    });
+    await kvSet('logpf:' + month, all);
+  }
 }
 // เวลาที่กินของแต่ละรายการ เก็บใน kv แยกรายเดือน { id: 'HH:MM' }
 const logTimes = (day) => kvGet('logtimes:' + day.slice(0, 7), {});
@@ -441,12 +471,12 @@ function renderChosen(meal, food) {
   const tops = CATS[food.c] === 'ของว่าง' ? [] : drink ? DRINK_TOPPINGS : TOPPINGS;
   const count = tops.map(() => 0);
   let qty = 1;
-  const mineRow = S.own.find((x) => x.name === food.n);
+  const mineRow = food.once ? null : S.own.find((x) => x.name === food.n);
   const total = () => Math.round((food.k + tops.reduce((a, t, i) => a + t[1] * count[i], 0)) * qty);
   page(`<button class="link" id="back">‹ เลือกใหม่</button>
     <div class="card center"><div id="fpic">${foodPic(food, photoOf(food) ? 140 : 72)}</div><h2>${esc(food.n)}</h2><span class="big" id="k"></span>${mineRow ? `<label class="link" style="display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;min-height:44px;cursor:pointer">${CAM}${photoOf(food) ? 'เปลี่ยนรูปเมนู' : 'ถ่ายรูป / แนบรูปเมนู'}<input id="fphoto" type="file" accept="image/*" hidden></label>` : ''}</div>
     ${mineRow ? ingButton('again', 'ครั้งนี้ใส่ไม่เท่าเดิม ปรับวัตถุดิบ') : ''}
-    ${!mineRow && !drink && FOODS.some((x) => x.n === food.n) ? ingButton('custom', 'ทำเอง? แก้หรือเพิ่มวัตถุดิบ') : ''}
+    ${!mineRow && !food.once && !drink && FOODS.some((x) => x.n === food.n) ? ingButton('custom', 'ทำเอง? แก้หรือเพิ่มวัตถุดิบ') : ''}
     ${tops.length ? `<span class="mute">ท็อปปิ้ง (แตะซ้ำได้ 2)</span><div id="tops" style="display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain">${tops.map((t, i) => `<button class="tile" data-t="${i}" style="flex:0 0 auto;white-space:nowrap;padding:10px 16px"></button>`).join('')}</div>` : ''}
     <span class="mute">กินไปเท่าไร</span>${portionButtons()}
     <div class="row"><span class="grow">หรือปรับเอง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
@@ -456,14 +486,20 @@ function renderChosen(meal, food) {
   newView();
   bindWhen();
   if ($('#rmfood')) $('#rmfood').onclick = () => deleteOwnFood(food.n);
-  if ($('#custom')) $('#custom').onclick = () => renderBuild(food.n, (f) => renderChosen(meal, f), () => renderChosen(meal, food), starterRows(food));
-  if ($('#again')) $('#again').onclick = async () => {
+  const remake = async (row, fallback) => {
     const view = S.view;
-    const last = await kvGet('ing:' + mineRow.id, []);
+    const last = await kvGet('ing:' + row.id, []);
     if (view !== S.view) return;
-    renderBuild(food.n, (f) => renderChosen(meal, f), () => renderChosen(meal, food), last);
-    if (!last.length) toast('เมนูนี้สร้างไว้ก่อนที่แอปจะจำวัตถุดิบ ใส่ใหม่รอบนี้ครั้งเดียว');
+    renderBuild(row.name, (f) => renderChosen(meal, f), () => renderChosen(meal, food), last.length ? last : fallback, row);
+    if (!last.length && !fallback.length) toast('เมนูนี้สร้างไว้ก่อนที่แอปจะจำวัตถุดิบ ใส่ใหม่รอบนี้ครั้งเดียว');
   };
+  if ($('#custom')) $('#custom').onclick = () => {
+    // เคยทำเมนูนี้เองแล้ว ให้ปรับอันเดิม ไม่สร้างอันใหม่ซ้ำในคลัง
+    const made = S.own.find((x) => x.name === `${food.n} (ทำเอง)`);
+    if (made) return remake(made, starterRows(food));
+    renderBuild(food.n, (f) => renderChosen(meal, f), () => renderChosen(meal, food), starterRows(food));
+  };
+  if ($('#again')) $('#again').onclick = () => remake(mineRow, []);
   if ($('#fphoto')) $('#fphoto').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -494,6 +530,7 @@ function renderChosen(meal, food) {
     const extra = tops.map((t, i) => (count[i] ? `${t[0]}${count[i] > 1 ? '×' + count[i] : ''}` : '')).filter(Boolean);
     const name = (food.n + (extra.length ? ' + ' + extra.join(', ') : '') + (qty !== 1 ? ` (×${qty})` : '')).slice(0, 120);
     const logged = await q(db.from('food_logs').insert({ day: S.day, meal: Number($('#meal').value), name, kcal: total() }).select().single());
+    if (food.once) await noteMacros(logged, food.once).catch(() => {});
     const time = $('#time').value;
     await noteTime(logged, time);
     await noteMeal(S.day, total(), time);
@@ -554,7 +591,7 @@ function renderLibrary() {
     const mineCat = S.cat === CATS.length;
     const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => ((a.c < 0 || a.prod ? 0 : 1) - (b.c < 0 || b.prod ? 0 : 1)) || addedAt(b) - addedAt(a)); // ที่เพิ่มกันเองขึ้นก่อน
     $$('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === S.cat));
-    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${f.prod && f.c !== -1 ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
+    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
     on('[data-f]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f]); });
   };
   $('#s').oninput = show;
@@ -711,6 +748,7 @@ async function start(user, skipIntro = false) {
   S.user = user;
   S.me = await q(db.from('profiles').select('*').eq('id', user.id).single());
   await q(db.from('profiles').update({ last_seen: today() }).eq('id', user.id));
+  S.hidden = await kvGet('hidden', []);
   const [body, own, extra, look, diet, myPF] = await Promise.all([q(mine('body')), q(mine('foods').order('id')), kvGet('extra', {}), kvGet('look', null), kvGet('diet', { lift: false }), kvGet('myfoods', {})]);
   S.myPF = myPF;
   S.added = await kvGet('added', {});

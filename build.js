@@ -118,7 +118,8 @@ function starterRows(food) {
 }
 
 // start = วัตถุดิบของครั้งก่อน เมื่อทำเมนูเดิมอีกครั้งแบบปรับสัดส่วน
-function renderBuild(name, done, back, start = []) {
+// existing = แถวเมนูของฉันที่กำลังปรับสัดส่วน (ไม่สร้างเมนูใหม่ในคลัง)
+function renderBuild(name, done, back, start = [], existing = null) {
   const all = Object.values(INGREDIENTS).flat();
   const builtIn = all.length;
   const rows = start.map((r) => ({ ...r }));
@@ -136,10 +137,10 @@ function renderBuild(name, done, back, start = []) {
     }
     return i;
   };
-  page(`<button class="link" id="back">‹ กลับ</button><h1>สร้างเมนูเอง</h1>
-    <label>ชื่อเมนู<input id="bn" maxlength="80" placeholder="เช่น ข้าวราดแกง" value="${esc(name)}"></label>
+  page(`<button class="link" id="back">‹ กลับ</button><h1>${existing ? esc(existing.name) : 'สร้างเมนูเอง'}</h1>
+    <label ${existing ? 'hidden' : ''}>ชื่อเมนู<input id="bn" maxlength="80" placeholder="เช่น ข้าวราดแกง" value="${esc(name)}"></label>
     <div class="col center" id="bpic"></div>
-    <label id="bpick" style="display:flex;flex-direction:row;align-items:center;justify-content:center;min-height:48px;padding:0 14px;border-radius:22px;border:2px solid var(--line);background:var(--card);cursor:pointer;gap:8px">${CAM}ถ่ายรูป / แนบรูปเมนู (ไม่ใส่ก็ได้)<input id="bphoto" type="file" accept="image/*" hidden></label>
+    <label id="bpick" style="display:${existing ? 'none' : 'flex'};flex-direction:row;align-items:center;justify-content:center;min-height:48px;padding:0 14px;border-radius:22px;border:2px solid var(--line);background:var(--card);cursor:pointer;gap:8px">${CAM}ถ่ายรูป / แนบรูปเมนู (ไม่ใส่ก็ได้)<input id="bphoto" type="file" accept="image/*" hidden></label>
     <div class="card center"><span class="big" id="bk"></span><span class="mute" id="bm"></span></div>
     <div class="card"><h2>ใส่อะไรบ้าง</h2><div id="rows" class="col"></div></div>
     <form class="card" id="af"><h2>เพิ่มวัตถุดิบ</h2>
@@ -148,7 +149,7 @@ function renderBuild(name, done, back, start = []) {
       <div class="grid" style="--n:2"><label>จำนวน<input id="amt" type="text" inputmode="decimal" autocomplete="off" value="1"></label>
       <label>หน่วย<select id="unit"></select></label></div>
       <button>+ ใส่ในเมนู</button></form>
-    <button class="pri" id="bsave">บันทึกเมนูนี้</button>
+    ${existing ? '<button class="pri" id="bonce">ใช้สัดส่วนนี้แค่ครั้งนี้</button><button id="balways">ใช้สัดส่วนนี้ตลอด (ทับอันเดิม)</button>' : '<button class="pri" id="bsave">บันทึกเมนูนี้</button>'}
     <span class="mute">ค่าประมาณจากวัตถุดิบทั่วไป อาจต่างจากของจริง · อย่าลืมน้ำมันที่ใช้ผัดหรือทอด</span>`);
   newView();
   let editing = null;
@@ -211,7 +212,33 @@ function renderBuild(name, done, back, start = []) {
     if (!file) return;
     try { image = await smallPhoto(file); showPic(); } catch { toast('ใช้รูปนี้ไม่ได้ ลองรูปอื่น'); }
   };
-  $('#bsave').onclick = async () => {
+  const remake = async (always) => {
+    if (editing) return toast('กด + ใส่ในเมนู ให้วัตถุดิบที่กำลังแก้ก่อน');
+    if (!rows.length) return toast('ใส่วัตถุดิบอย่างน้อย 1 อย่าง');
+    const kcal = Math.round(sum('kcal')), p = Math.round(sum('p')), f = Math.round(sum('f'));
+    if (kcal > 5000) return toast('เกิน 5,000 kcal ลองเช็กจำนวนอีกที');
+    const food = { n: existing.name, k: kcal, c: -1, i: 'smile', g: '' };
+    if (!always) return done({ ...food, once: [p, f, kcal] });
+    if (!confirm(`เปลี่ยน "${existing.name}" เป็น ${num(kcal)} kcal ตั้งแต่ครั้งนี้ไปไหม\nมื้อที่เคยบันทึกแล้วไม่เปลี่ยน`)) return;
+    $('#balways').disabled = true;
+    try {
+      await freezeMacros(existing.name);
+      await q(db.from('foods').update({ kcal }).eq('id', existing.id));
+      existing.kcal = kcal;
+      await kvSet('ing:' + existing.id, rows);
+      S.myPF = { ...(await kvGet('myfoods', {})), [existing.name]: [p, f, kcal] };
+      await kvSet('myfoods', S.myPF);
+      done(food);
+    } catch {
+      if ($('#balways')) $('#balways').disabled = false;
+      toast('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }
+  };
+  if (existing) {
+    $('#bonce').onclick = () => remake(false);
+    $('#balways').onclick = () => remake(true);
+  }
+  if ($('#bsave')) $('#bsave').onclick = async () => {
     // ชื่อห้ามมี + หรือ (×...) เพราะใช้คั่นท็อปปิ้งกับจำนวนในรายการที่บันทึก
     let n = $('#bn').value.replace(/[+×]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!n) return toast('ตั้งชื่อเมนูก่อน');
