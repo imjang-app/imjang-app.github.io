@@ -167,7 +167,7 @@ function bindBody(after) {
 
 // คลัง = เมนูมาตรฐาน + เมนูของฉัน + สินค้าที่ใครก็ได้สแกนไว้ (c: -2)
 const allFoods = () => FOODS.concat(
-  S.own.map((x) => ({ n: x.name, k: x.kcal, c: -1, i: 'smile', g: '' })),
+  S.own.map((x) => ({ n: x.name, k: x.kcal, c: -1, i: 'smile', g: '', prod: (S.shared || []).find((b) => b.name === x.name) })),
   (S.shared || []).filter((b) => !S.own.some((x) => x.name === b.name)).map((b) => ({ n: b.name, k: b.kcal, c: { 'อาหาร': 0, 'ขนม': 5, 'เครื่องดื่ม': 6 }[productType(b.serving)] ?? -2, i: 'smile', g: '', prod: b })),
 );
 const loadShared = async () => { try { S.shared = await q(db.from('barcodes').select('*')); } catch { S.shared ||= []; } };
@@ -330,12 +330,14 @@ function renderChosen(meal, food) {
   page(`<button class="link" id="back">‹ เลือกใหม่</button>
     <div class="card center"><div>${icon(food, 72)}</div><h2>${esc(food.n)}</h2><span class="big" id="k"></span></div>
     ${tops.length ? `<span class="mute">ท็อปปิ้ง (แตะซ้ำได้ 2)</span><div class="grid" style="--n:3">${tops.map((t, i) => `<button class="tile" data-t="${i}"></button>`).join('')}</div>` : ''}
-    <div class="row"><span class="grow">จำนวน</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
+    <span class="mute">กินไปเท่าไร</span>${portionButtons()}
+    <div class="row"><span class="grow">หรือปรับเอง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
     <button class="pri" id="save">บันทึก</button>`);
   newView();
   const draw = () => {
     $('#k').textContent = num(total()) + ' kcal';
     $('#q').textContent = qty;
+    markPortion(qty);
     $$('[data-t]').forEach((b) => {
       const i = Number(b.dataset.t);
       b.classList.toggle('on', count[i] > 0);
@@ -344,8 +346,9 @@ function renderChosen(meal, food) {
   };
   draw();
   $('#back').onclick = () => renderAdd(meal);
-  $('#m').onclick = () => { qty = Math.max(0.5, qty - 0.5); draw(); };
-  $('#p').onclick = () => { qty = Math.min(5, qty + 0.5); draw(); };
+  $('#m').onclick = () => { qty = Math.max(0.25, qty - (qty <= 1 ? 0.25 : 0.5)); draw(); };
+  $('#p').onclick = () => { qty = Math.min(5, qty + (qty < 1 ? 0.25 : 0.5)); draw(); };
+  on('[data-part]', (el) => { qty = Number(el.dataset.part); draw(); });
   $$('[data-t]').forEach((b) => { b.onclick = () => { const i = b.dataset.t; count[i] = (count[i] + 1) % 3; draw(); }; });
   $('#save').onclick = async () => {
     $('#save').disabled = true;
@@ -386,7 +389,7 @@ function renderLibrary() {
     const mineCat = S.cat === CATS.length;
     const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => (a.c < 0 || a.prod ? 0 : 1) - (b.c < 0 || b.prod ? 0 : 1)); // ที่เพิ่มกันเองขึ้นก่อน
     $$('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === S.cat));
-    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${icon(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${f.prod ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
+    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${icon(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${f.prod && f.c !== -1 ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
     on('[data-f]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f]); });
   };
   $('#s').oninput = show;

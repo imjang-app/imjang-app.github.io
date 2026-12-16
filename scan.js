@@ -189,6 +189,10 @@ function renderLabelForm(meal, code, back, old = null) {
   };
 }
 
+// ปุ่มเลือกว่ากินไปกี่ส่วนของทั้งหมด
+const portionButtons = () => `<div class="grid" style="--n:4;gap:6px">${[[0.25, '1/4'], [0.5, '1/2'], [0.75, '3/4'], [1, 'ทั้งหมด']].map(([v, t]) => `<button type="button" data-part="${v}" style="padding:0 4px">${t}</button>`).join('')}</div>`;
+const markPortion = (part) => $$('[data-part]').forEach((b) => b.classList.toggle('on', Math.abs(Number(b.dataset.part) - part) < 0.001));
+
 function renderProduct(meal, p, back) {
   let qty = 1;
   const all = Number(p.servings) || 1;
@@ -197,8 +201,8 @@ function renderProduct(meal, p, back) {
   page(`<button class="link" id="back">‹ สแกนใหม่</button>
     <div class="card center"><h2>${esc(p.name)}</h2><span class="mute">หนึ่งครั้ง = ${esc(p.serving)}</span><span class="big" id="k"></span></div>
     <div class="card" id="nut"></div>
-    <div class="row"><span class="grow">กินกี่ครั้ง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
-    ${all > 1 ? `<button id="all">กินหมดเลย (${num(all)} ครั้ง)</button>` : ''}
+    <span class="mute">กินไปเท่าไร</span>${portionButtons()}
+    <div class="row"><span class="grow">${all > 1 ? `หรือนับเป็นครั้ง (ทั้งหมด ${num(all)} ครั้ง)` : 'หรือปรับเอง'}</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
     <label>มื้อ<select id="meal">${MEALS.map((m, i) => `<option value="${i}" ${i === meal ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
     <button class="pri" id="save">กินแล้ว บันทึกลงมื้อนี้</button>
     <button id="keep">ยังไม่ได้กิน เก็บเข้าคลังไว้ก่อน</button>
@@ -207,14 +211,15 @@ function renderProduct(meal, p, back) {
   const draw = () => {
     $('#k').textContent = num(Math.round(p.kcal * qty)) + ' kcal';
     $('#q').textContent = qty;
+    markPortion(qty / all);
     const rows = [['โปรตีน', p.protein, 'g'], ['คาร์บ', p.carb, 'g'], ['น้ำตาล', p.sugar, 'g'], ['ไขมัน', p.fat, 'g'], ['โซเดียม', p.sodium, 'mg']];
     $('#nut').innerHTML = rows.filter((r) => r[1] != null).map((r) => `<div class="between"><span>${r[0]}</span><b>${fmt(Number(r[1]))} ${r[2]}</b></div>`).join('');
   };
   draw();
   $('#back').onclick = () => renderScan(meal, back);
-  $('#m').onclick = () => { qty = Math.max(0.5, qty - 0.5); draw(); };
-  $('#p').onclick = () => { qty = Math.min(100, qty + 0.5); draw(); };
-  if ($('#all')) $('#all').onclick = () => { qty = all; draw(); };
+  $('#m').onclick = () => { qty = Math.max(0.25, qty - (qty <= 1 ? 0.25 : 0.5)); draw(); };
+  $('#p').onclick = () => { qty = Math.min(100, qty + (qty < 1 ? 0.25 : 0.5)); draw(); };
+  on('[data-part]', (el) => { qty = Math.round(Number(el.dataset.part) * all * 1000) / 1000; draw(); });
   if ($('#edit')) $('#edit').onclick = () => renderLabelForm(meal, p.code, back, p);
   // ชื่อห้ามมี + หรือ × เพราะใช้คั่นท็อปปิ้งกับจำนวนในรายการที่บันทึก
   let base = p.name.replace(/[+×]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70);
