@@ -502,7 +502,7 @@ function renderProduct(meal, p, back) {
     <button class="pri" id="save">กินแล้ว บันทึกเลย</button>
     <button id="keep">ยังไม่ได้กิน เก็บเข้าคลังไว้ก่อน</button>
     ${canEdit ? '<button class="link" id="edit">แก้ค่า หรือใส่รูป</button>' : ''}
-    ${S.own.some((x) => x.name === p.name) || (p.user_id === S.user.id && !(S.hidden || []).includes(p.name)) ? `<button type="button" id="rmfood" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบเมนูนี้ออกจากคลัง</button>` : ''}`);
+    ${S.own.some((x) => x.name === p.name) || (p.user_id && !(S.hidden || []).includes(p.name)) ? `<button type="button" id="rmfood" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบเมนูนี้ออกจากคลัง</button>` : ''}`);
   newView();
   if ($('#rmfood')) $('#rmfood').onclick = () => deleteOwnFood(p.name);
   const draw = () => {
@@ -530,8 +530,7 @@ function renderProduct(meal, p, back) {
         S.shared = [...(S.shared || []), p];
       } catch { /* มีคนเก็บไปแล้ว หรือเน็ตหลุด ยังบันทึกลงมื้อต่อได้ */ }
     }
-    // สินค้าที่คนอื่นเคยกรอกไว้ เก็บเข้าคลังของเราเอง · ที่เคยลบไปแล้วเอากลับมา
-    if (p.user_id && p.user_id !== S.user.id && !S.own.some((x) => x.name === base)) S.own.push(await q(db.from('foods').insert({ name: base, kcal: p.kcal }).select().single()));
+    // สินค้าที่เคยลบออกจากคลัง พอกินอีกให้กลับมา
     if ((S.hidden || []).includes(p.name)) {
       S.hidden = S.hidden.filter((x) => x !== p.name);
       await kvSet('hidden', S.hidden);

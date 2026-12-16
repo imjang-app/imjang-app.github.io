@@ -168,8 +168,8 @@ function bindBody(after) {
 // คลัง = เมนูมาตรฐาน + เมนูของฉัน + สินค้าที่ใครก็ได้สแกนไว้ (c: -2)
 const allFoods = () => FOODS.concat(
   S.own.map((x) => ({ n: x.name, k: x.kcal, c: -1, i: 'smile', g: '', prod: (S.shared || []).find((b) => b.name === x.name) })),
-  // คลังเป็นของใครของมัน: สินค้าในตารางกลางขึ้นเฉพาะที่ตัวเองเพิ่มและยังไม่ได้ลบออก (ตารางกลางยังใช้ค้นตอนสแกน)
-  (S.shared || []).filter((b) => b.user_id === S.user.id && !(S.hidden || []).includes(b.name) && !S.own.some((x) => x.name === b.name)).map((b) => ({ n: b.name, k: b.kcal, c: { 'อาหาร': 0, 'ขนม': 5, 'เครื่องดื่ม': 6 }[productType(b.serving)] ?? -2, i: 'smile', g: '', prod: b })),
+  // สินค้ามีบาร์โค้ดแชร์กันทุกคน (ยกเว้นที่เราลบออกจากคลังตัวเอง) ส่วนเมนูทำเองเป็นของใครของมัน
+  (S.shared || []).filter((b) => !(S.hidden || []).includes(b.name) && !S.own.some((x) => x.name === b.name)).map((b) => ({ n: b.name, k: b.kcal, c: { 'อาหาร': 0, 'ขนม': 5, 'เครื่องดื่ม': 6 }[productType(b.serving)] ?? -2, i: 'smile', g: '', prod: b })),
 );
 // เวลาที่เพิ่มเข้าคลัง: สินค้าใช้ created_at ส่วนเมนูของฉันจำเวลาไว้ใน kv (ของเก่าที่ไม่มีเวลา เรียงตาม id)
 const addedAt = (f) => {
@@ -591,7 +591,7 @@ function renderLibrary() {
     const mineCat = S.cat === CATS.length;
     const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => ((a.c < 0 || a.prod ? 0 : 1) - (b.c < 0 || b.prod ? 0 : 1)) || addedAt(b) - addedAt(a)); // ที่เพิ่มกันเองขึ้นก่อน
     $$('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === S.cat));
-    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
+    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${f.prod && f.c !== -1 ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
     on('[data-f]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f]); });
   };
   $('#s').oninput = show;
