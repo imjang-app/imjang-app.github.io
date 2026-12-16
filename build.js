@@ -11,7 +11,7 @@ const INGREDIENTS = {
     ['ขนมจีน', 110, 2, 0.2, [['จับ', 80]]],
     ['วุ้นเส้น', 85, 0.2, 0.1, [['ทัพพี', 60]]],
   ],
-  'กับข้าว (ร้านข้าวแกง)': [
+  _dishes: [ // เป็นเมนู ไม่ใช่วัตถุดิบ ไม่โชว์ให้เลือก เก็บไว้ให้เมนูเก่าที่เคยใช้ยังแก้ได้
     ['แกงเขียวหวาน', 120, 7, 8, [['ทัพพี', 80]]],
     ['แกงเผ็ด', 140, 9, 10, [['ทัพพี', 80]]],
     ['พะแนง', 200, 12, 14, [['ทัพพี', 80]]],
@@ -77,6 +77,29 @@ const INGREDIENTS = {
     ['อย่างอื่น (ใส่แคลเอง)', 100, 0, 0, [['kcal', 1]]],
   ],
 };
+
+// วิธีทำของเนื้อสัตว์: [แคล, โปรตีน, ไขมัน] ต่อ 100 กรัม ตามลำดับ COOKS (ค่าประมาณ ทอด/ผัดรวมน้ำมันที่ซึมแล้ว)
+const COOKS = [['ต้ม', 'ต้ม/นึ่ง'], ['ย่าง', 'ย่าง'], ['ทอด', 'ทอด'], ['ผัด', 'ผัด']];
+const COOKED = {
+  'หมูเนื้อแดง': [[185, 30, 7], [210, 31, 9], [290, 29, 19], [260, 27, 17]],
+  'หมูสับ': [[240, 25, 15], [270, 26, 18], [340, 25, 27], [310, 23, 24]],
+  'หมูสามชั้น': [[390, 17, 36], [460, 20, 42], [540, 19, 51], [500, 16, 48]],
+  'อกไก่': [[155, 31, 3], [170, 32, 4], [240, 30, 13], [220, 28, 11]],
+  'ไก่ติดหนัง': [[220, 25, 13], [245, 27, 15], [300, 25, 22], [290, 23, 22]],
+  'เนื้อวัว': [[230, 28, 13], [250, 28, 15], [320, 27, 23], [300, 25, 22]],
+  'ปลา': [[125, 25, 3], [150, 27, 5], [230, 25, 14], [210, 22, 13]],
+  'กุ้ง': [[100, 23, 1], [115, 25, 2], [240, 20, 13], [190, 20, 11]],
+  'ปลาหมึก': [[105, 18, 2], [125, 21, 2], [230, 17, 12], [190, 16, 11]],
+  'ลูกชิ้น': [[150, 12, 8], [175, 13, 10], [260, 13, 19], [230, 11, 17]],
+  'ตับ': [[165, 25, 5], [185, 27, 7], [260, 25, 16], [240, 23, 15]],
+  'เต้าหู้': [[80, 8, 4.5], [130, 12, 8], [270, 17, 20], [180, 10, 14]],
+};
+// กลุ่มที่ชื่อขึ้นต้นด้วย _ ไม่โชว์ในรายการ เลือกผ่านปุ่ม "ทำแบบไหน"
+INGREDIENTS._cooked = Object.entries(COOKED).flatMap(([base, list]) => {
+  const plain = INGREDIENTS['เนื้อสัตว์ / โปรตีน'];
+  return COOKS.map(([m], i) => [base + m, ...list[i], plain.find((x) => x[0] === base)[4]])
+    .filter((x) => !plain.some((y) => y[0] === x[0]));
+});
 
 // เมนูที่ยังไม่มีในระบบ: คนแรกที่สร้างเลือกได้ว่าจะแชร์เข้าคลังของทุกคนไหม
 function askShare(name, kcal) {
@@ -197,7 +220,13 @@ function renderBuild(name, done, back, start = [], existing = null) {
   const all = Object.values(INGREDIENTS).flat();
   const builtIn = all.length;
   const rows = start.map((r) => ({ ...r }));
-  let image = null;
+  let image = null, cook = '';
+  // วัตถุดิบที่จะใส่จริง รวมวิธีทำที่เลือกไว้
+  const picked = () => { const x = all[$('#ing').value]; return (cook && COOKED[x[0]] && all.find((y) => y[0] === x[0] + cook)) || x; };
+  const drawCook = () => {
+    $('#cook').hidden = !COOKED[all[$('#ing').value][0]];
+    $$('[data-cook]').forEach((b) => b.classList.toggle('on', b.dataset.cook === cook));
+  };
   const unitsOf = (x) => (x[4][0]?.[0] === 'kcal' || x[5] ? x[4] : [...x[4], ['กรัม', 1]]);
   // วัตถุดิบจากการสแกน เติมเข้ารายการให้เลือกได้ คืนลำดับใน all
   const addScanned = (x) => {
@@ -219,7 +248,10 @@ function renderBuild(name, done, back, start = [], existing = null) {
     <div class="card"><h2>ใส่อะไรบ้าง</h2><div id="rows" class="col"></div></div>
     <form class="card" id="af"><h2>เพิ่มวัตถุดิบ</h2>
       <button type="button" id="bscan" style="display:flex;align-items:center;justify-content:center;gap:10px;background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700">${CAM}สแกนบาร์โค้ดวัตถุดิบ</button>
-      <label>วัตถุดิบ<select id="ing">${Object.entries(INGREDIENTS).map(([g, list]) => `<optgroup label="${g}">${list.map((x) => `<option value="${all.indexOf(x)}">${x[0]}</option>`).join('')}</optgroup>`).join('')}</select></label>
+      <label>วัตถุดิบ<select id="ing">${Object.entries(INGREDIENTS).filter(([g]) => g[0] !== '_').map(([g, list]) => `<optgroup label="${g}">${list.map((x) => `<option value="${all.indexOf(x)}">${x[0]}</option>`).join('')}</optgroup>`).join('')}</select></label>
+      <div class="col" id="cook" hidden><span>ทำแบบไหน</span>
+        <div class="seg" style="grid-template-columns:repeat(5,auto);gap:2px">${[['', 'ไม่ระบุ'], ...COOKS].map(([k, t]) => `<button type="button" data-cook="${k}" style="padding:6px 3px;font-size:13px;min-width:0">${t}</button>`).join('')}</div>
+        <span class="tiny">ทอดกับผัด คิดน้ำมันที่ซึมเข้าไปให้แล้ว</span></div>
       <div class="grid" style="--n:2"><label>จำนวน<input id="amt" type="text" inputmode="decimal" autocomplete="off" value="1"></label>
       <label>หน่วย<select id="unit"></select></label></div>
       <button>+ ใส่ในเมนู</button></form>
@@ -236,10 +268,15 @@ function renderBuild(name, done, back, start = [], existing = null) {
     // แตะชื่อวัตถุดิบ = ดึงกลับมาที่ช่องกรอกเพื่อแก้จำนวน
     on('[data-fix]', (el) => {
       const i = Number(el.dataset.fix), r = rows[i];
-      const at = r.def ? addScanned(r.def) : all.findIndex((x) => x[0] === r.ing);
+      let at = r.def ? addScanned(r.def) : all.findIndex((x) => x[0] === r.ing);
       if (at < 0) return;
+      cook = '';
+      const base = Object.keys(COOKED).find((b) => INGREDIENTS._cooked.includes(all[at]) && COOKS.some(([m]) => b + m === r.ing));
+      if (base) { cook = r.ing.slice(base.length); at = all.findIndex((x) => x[0] === base); }
       if (editing) rows.push(editing);
       editing = rows.splice(i, 1)[0];
+      // ของที่ไม่โชว์ในรายการแล้ว ใส่ตัวเลือกกลับมาเฉพาะตอนแก้
+      if (!$$('#ing option').some((o) => Number(o.value) === at)) $('#ing').prepend(new Option(all[at][0], at));
       $('#ing').value = at;
       setUnits();
       $('#unit').value = Math.max(0, unitsOf(all[at]).findIndex((u) => u[0] === r.unit));
@@ -254,18 +291,22 @@ function renderBuild(name, done, back, start = [], existing = null) {
     const units = unitsOf(all[$('#ing').value]);
     $('#unit').innerHTML = units.map((u, i) => `<option value="${i}">${u[0]}</option>`).join('');
     $('#amt').value = units[0][1] === 1 ? 100 : 1;
+    drawCook();
   };
-  $('#ing').onchange = setUnits;
+  $('#ing').onchange = () => { cook = ''; setUnits(); };
+  on('[data-cook]', (el) => { cook = el.dataset.cook; drawCook(); });
   $('#unit').onchange = () => { $('#amt').value = unitsOf(all[$('#ing').value])[$('#unit').value][0] === 'กรัม' ? 100 : 1; };
   $('#af').onsubmit = (e) => {
     e.preventDefault();
-    const x = all[$('#ing').value];
+    const x = picked();
     const u = unitsOf(x)[$('#unit').value];
     const n = Number($('#amt').value.trim().replace(',', '.'));
     if (!(n > 0 && n <= 5000)) return toast('กรอกจำนวนเป็นตัวเลขมากกว่า 0');
     const k = (n * u[1]) / 100;
     rows.push({ label: u[0] === 'kcal' ? 'อย่างอื่น' : `${x[0]} ${n} ${u[0]}`, kcal: x[1] * k, p: x[2] * k, f: x[3] * k, ing: x[0], unit: u[0], n, ...(all.indexOf(x) >= builtIn ? { def: x } : {}) });
     editing = null;
+    cook = '';
+    drawCook();
     draw();
   };
   $('#bscan').onclick = async () => {
