@@ -44,6 +44,7 @@ async function smallPhoto(file) {
   }
   throw new Error('too big');
 }
+const CAM = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:var(--acc)"><path d="M3 9a2 2 0 0 1 2-2h2l1.500-2.500h7L17 7h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.500"/></svg>';
 async function shrinkPhoto(file, max = 400, quality = 0.7) {
   const url = URL.createObjectURL(file);
   try {

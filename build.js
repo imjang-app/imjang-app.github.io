@@ -86,7 +86,7 @@ function renderBuild(name, done, back) {
   page(`<button class="link" id="back">‹ กลับ</button><h1>สร้างเมนูเอง</h1>
     <label>ชื่อเมนู<input id="bn" maxlength="80" placeholder="เช่น ข้าวราดแกง" value="${esc(name)}"></label>
     <div class="col center" id="bpic"></div>
-    <label id="bpick" style="display:flex;flex-direction:row;align-items:center;justify-content:center;min-height:48px;padding:0 14px;border-radius:22px;border:2px solid var(--line);background:var(--card);cursor:pointer">ถ่ายรูป / แนบรูปเมนู (ไม่ใส่ก็ได้)<input id="bphoto" type="file" accept="image/*" hidden></label>
+    <label id="bpick" style="display:flex;flex-direction:row;align-items:center;justify-content:center;min-height:48px;padding:0 14px;border-radius:22px;border:2px solid var(--line);background:var(--card);cursor:pointer;gap:8px">${CAM}ถ่ายรูป / แนบรูปเมนู (ไม่ใส่ก็ได้)<input id="bphoto" type="file" accept="image/*" hidden></label>
     <div class="card center"><span class="big" id="bk"></span><span class="mute" id="bm"></span></div>
     <div class="card"><h2>ใส่อะไรบ้าง</h2><div id="rows" class="col"></div></div>
     <form class="card" id="af"><h2>เพิ่มวัตถุดิบ</h2>
