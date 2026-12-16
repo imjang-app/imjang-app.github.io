@@ -205,7 +205,7 @@ async function renderHome() {
   // น้ำหนักรายวันเก็บแยกเป็นรายเดือน จะได้เทียบกับครั้งก่อนได้
   const monthKey = 'weight:' + day.slice(0, 7);
   const lastMonthKey = 'weight:' + addDays(day.slice(0, 8) + '01', -1).slice(0, 7);
-  const [foods, water, diet, weights, lastMonth, fast] = await Promise.all([q(mine('food_logs').eq('day', day).order('id')), q(mine('water_logs').eq('day', day)), kvGet('diet', { lift: false }), kvGet(monthKey, {}), kvGet(lastMonthKey, {}), kvGet('if', { plan: 2, start: 12, since: null })]);
+  const [times, foods, water, diet, weights, lastMonth, fast] = await Promise.all([logTimes(day), q(mine('food_logs').eq('day', day).order('id')), q(mine('water_logs').eq('day', day)), kvGet('diet', { lift: false }), kvGet(monthKey, {}), kvGet(lastMonthKey, {}), kvGet('if', { plan: 2, start: 12, since: null })]);
   const { ml } = await kvGet('water', { ml: 250 }); // ขนาดแก้ว/ขวดที่ผู้ใช้ตั้งเอง
   if (v !== S.view) return;
   const history = { ...lastMonth, ...weights };
@@ -261,7 +261,7 @@ async function renderHome() {
   page(`${header('วันนี้', thDate(day) + ' · ' + esc(S.me.username))}
     <div class="card"><div id="big" class="col"></div><div class="dots">${[0, 1].map((i) => `<button class="plain" data-pg="${i}" aria-label="หน้า ${i + 1}" style="width:44px"><i></i></button>`).join('')}</div></div>
     <div class="card" id="todaylog" role="button" tabindex="0" style="cursor:pointer"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal ›</span></div>
-    ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div><div class="tiny">${MEALS[x.meal]}</div></div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
+    ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div><div class="tiny">${MEALS[x.meal]}${times[x.id] ? ' · ' + esc(times[x.id]) + ' น.' : ''}</div></div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
     <form class="card" id="wf"><div class="between"><h2>น้ำหนักวันนี้ (กก.)</h2><span class="tiny">${weightNote()}</span></div>
     <div class="row"><input id="kg" type="text" inputmode="decimal" autocomplete="off" aria-label="น้ำหนักวันนี้" placeholder="${esc(S.body.weight)}" value="${weights[day] ?? ''}" style="text-align:center;font-weight:600"><button class="pri" style="flex-shrink:0">บันทึก</button></div>
     <button type="button" class="link" data-back="progress">ดูกราฟความก้าวหน้า</button>
@@ -292,7 +292,7 @@ async function renderHome() {
 async function renderDiary() {
   const v = newView();
   const day = S.day, start = monday(day);
-  const rows = await q(mine('food_logs').gte('day', start).lte('day', addDays(start, 6)).order('id'));
+  const [rows, times] = await Promise.all([q(mine('food_logs').gte('day', start).lte('day', addDays(start, 6)).order('id')), logTimes(day)]);
   if (v !== S.view) return;
   const goal = target(S.body);
   const sum = (list) => list.reduce((a, x) => a + x.kcal, 0);
@@ -308,7 +308,7 @@ async function renderDiary() {
     <div class="card">${MEALS.map((m, i) => {
       const items = list.filter((x) => x.meal === i);
       return `<div class="col meal"><div class="row">${pic(MEALPIC[i], 40)}<h2 class="grow">อาหาร${m}</h2><b>${num(sum(items))}</b></div>
-      ${items.map((x) => `<div class="row" style="padding-left:48px;font-size:14px"><button class="plain row grow" data-edit="${x.id}" aria-label="แก้ ${esc(x.name)}" style="padding:0;min-width:0;text-align:left;font-size:14px;justify-content:flex-start;border-radius:0"><span class="grow" style="text-align:left">${esc(x.name)}</span><span class="mute">${num(x.kcal)}</span><span class="acc" aria-hidden="true">›</span></button><button class="link" data-del="${x.id}" aria-label="ลบ ${esc(x.name)}">✕</button></div>`).join('')}
+      ${items.map((x) => `<div class="row" style="padding-left:48px;font-size:14px"><button class="plain row grow" data-edit="${x.id}" aria-label="แก้ ${esc(x.name)}" style="padding:0;min-width:0;text-align:left;font-size:14px;justify-content:flex-start;border-radius:0"><span class="grow" style="text-align:left">${esc(x.name)}${times[x.id] ? `<span class="tiny" style="display:block">${esc(times[x.id])} น.</span>` : ''}</span><span class="mute">${num(x.kcal)}</span><span class="acc" aria-hidden="true">›</span></button><button class="link" data-del="${x.id}" aria-label="ลบ ${esc(x.name)}">✕</button></div>`).join('')}
       <button class="link" data-meal="${i}">+ บันทึกอาหาร</button></div>`;
     }).join('')}</div>`);
   on('[data-day]', (el) => { S.day = el.dataset.day; renderDiary(); });
@@ -318,8 +318,23 @@ async function renderDiary() {
   on('[data-meal]', (el) => renderAdd(Number(el.dataset.meal)));
   on('[data-edit]', (el) => renderEditLog(list.find((x) => String(x.id) === el.dataset.edit)));
 }
-// แก้รายการที่บันทึกไปแล้ว: ชื่อ จำนวน แคล มื้อ
-function renderEditLog(row) {
+// เวลาที่กินของแต่ละรายการ เก็บใน kv แยกรายเดือน { id: 'HH:MM' }
+const logTimes = (day) => kvGet('logtimes:' + day.slice(0, 7), {});
+async function setTime(row, time) {
+  const all = await logTimes(row.day);
+  if (time) all[row.id] = time; else delete all[row.id];
+  await kvSet('logtimes:' + row.day.slice(0, 7), all);
+}
+// จำเวลาเฉพาะที่บันทึกของวันนี้ (ย้อนหลังไม่รู้เวลาจริง) พลาดได้ ไม่กระทบการบันทึกอาหาร
+async function noteTime(row) {
+  if (!row || row.day !== today()) return;
+  try { await setTime(row, new Date().toTimeString().slice(0, 5)); } catch { /* ใส่เวลาเองทีหลังได้ */ }
+}
+// แก้รายการที่บันทึกไปแล้ว: ชื่อ จำนวน แคล มื้อ เวลา
+async function renderEditLog(row) {
+  const loading = newView();
+  const oldTime = (await logTimes(row.day))[row.id] || '';
+  if (loading !== S.view) return;
   const m = row.name.match(/^(.*?)(?: \(×([\d.]+)\))?$/);
   const oldBase = m[1], oldQty = Number(m[2]) || 1;
   let qty = oldQty;
@@ -329,6 +344,7 @@ function renderEditLog(row) {
       <div class="row"><span class="grow">จำนวน</span><button type="button" id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button type="button" id="p" aria-label="เพิ่มจำนวน">+</button></div>
       <label>แคลรวม (kcal)<input name="kcal" type="number" inputmode="numeric" min="0" max="10000" required value="${row.kcal}"></label>
       <label>มื้อ<select name="meal">${MEALS.map((t, i) => `<option value="${i}" ${i === row.meal ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>กินตอนกี่โมง<input name="time" type="time" value="${oldTime}"></label>
       <button class="pri">บันทึกการแก้ไข</button></form>`);
   newView();
   const form = $('#ef').elements;
@@ -357,6 +373,7 @@ function renderEditLog(row) {
         await kvSet('myfoods', S.myPF);
       }
       await q(db.from('food_logs').update({ name: base + (qty !== 1 ? ` (×${qty})` : ''), kcal: Math.round(Number(form.kcal.value)), meal: Number(form.meal.value) }).eq('id', row.id));
+      if (form.time.value !== oldTime) await setTime(row, form.time.value);
       toast('แก้แล้ว');
       renderDiary();
     } catch {
@@ -423,7 +440,8 @@ function renderChosen(meal, food) {
     $('#save').disabled = true;
     const extra = tops.map((t, i) => (count[i] ? `${t[0]}${count[i] > 1 ? '×' + count[i] : ''}` : '')).filter(Boolean);
     const name = (food.n + (extra.length ? ' + ' + extra.join(', ') : '') + (qty !== 1 ? ` (×${qty})` : '')).slice(0, 120);
-    await q(db.from('food_logs').insert({ day: S.day, meal, name, kcal: total() }));
+    const logged = await q(db.from('food_logs').insert({ day: S.day, meal, name, kcal: total() }).select().single());
+    await noteTime(logged);
     await noteMeal(S.day, total());
     renderDiary();
   };

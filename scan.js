@@ -360,7 +360,8 @@ function renderProduct(meal, p, back) {
     $('#save').disabled = true;
     try {
       await remember();
-      await q(db.from('food_logs').insert({ day: S.day, meal: Number($('#meal').value), name: base + (qty !== 1 ? ` (×${qty})` : ''), kcal: Math.min(10000, Math.round(p.kcal * qty)) }));
+      const logged = await q(db.from('food_logs').insert({ day: S.day, meal: Number($('#meal').value), name: base + (qty !== 1 ? ` (×${qty})` : ''), kcal: Math.min(10000, Math.round(p.kcal * qty)) }).select().single());
+      await noteTime(logged);
       await noteMeal(S.day, p.kcal);
       S.tab = 'diary';
       drawNav();
