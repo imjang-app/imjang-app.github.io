@@ -260,13 +260,13 @@ async function renderHome() {
   };
   page(`${header('วันนี้', thDate(day) + ' · ' + esc(S.me.username))}
     <div class="card"><div id="big" class="col"></div><div class="dots">${[0, 1].map((i) => `<button class="plain" data-pg="${i}" aria-label="หน้า ${i + 1}" style="width:44px"><i></i></button>`).join('')}</div></div>
+    <div class="card" id="todaylog" role="button" tabindex="0" style="cursor:pointer"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal ›</span></div>
+    ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div><div class="tiny">${MEALS[x.meal]}</div></div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
     <form class="card" id="wf"><div class="between"><h2>น้ำหนักวันนี้ (กก.)</h2><span class="tiny">${weightNote()}</span></div>
     <div class="row"><input id="kg" type="text" inputmode="decimal" autocomplete="off" aria-label="น้ำหนักวันนี้" placeholder="${esc(S.body.weight)}" value="${weights[day] ?? ''}" style="text-align:center;font-weight:600"><button class="pri" style="flex-shrink:0">บันทึก</button></div>
     <button type="button" class="link" data-back="progress">ดูกราฟความก้าวหน้า</button>
     ${isIOS() ? '<button type="button" class="link" id="scale">ดึงจากเครื่องชั่ง (แอปสุขภาพ)</button>' : ''}</form>
     ${installed() ? '' : '<button id="how">วิธีเอาแอปไว้หน้าจอโฮม</button>'}
-    <div class="card" id="todaylog" role="button" tabindex="0" style="cursor:pointer"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal ›</span></div>
-    ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div><div class="tiny">${MEALS[x.meal]}</div></div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
     <div class="grid"><button class="pri" id="add">${ui('log')} บันทึก</button><button id="lib">${ui('book')} คลังอาหาร</button></div>`);
   timer = setInterval(tickIf, 1000);
   $('#todaylog').onclick = () => { S.day = today(); go('diary'); };
