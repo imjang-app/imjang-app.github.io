@@ -535,7 +535,7 @@ function foodRows(list) {
       <button type="button" data-quick="${i}" aria-label="บันทึก ${esc(f.n)} 1 ที่" style="flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;border:2.5px solid var(--acc);background:var(--card);color:var(--acc);font-size:26px;line-height:1;display:flex;align-items:center;justify-content:center">+</button></div>`;
   }).join('');
 }
-const aiButton = (text) => !S.me?.is_owner ? "" : `<button type="button" id="ai" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;height:auto;background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700">✨ ถาม AI ว่า “${esc(text)}” กี่แคล</button>`;
+const aiButton = (text) => `<button type="button" id="ai" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;height:auto;background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700">✨ ถาม AI ว่า “${esc(text)}” กี่แคล</button>`;
 const ROW_KEY = '<span class="tiny">🍞 คาร์บ · 🥩 โปรตีน · 🧀 ไขมัน · กด + บันทึก 1 ที่</span>';
 async function quickLog(food, meal, btn) {
   btn.disabled = true;
@@ -559,7 +559,7 @@ function renderAdd(meal) {
     <button id="scan">สแกนบาร์โค้ดสินค้า</button>
     <button id="ocrgo">ไม่มีบาร์โค้ด? ถ่ายฉลากโภชนาการ</button>
     <button id="build">+ สร้างเมนูเอง (ใส่วัตถุดิบ คิดแคลให้)</button>
-    ${S.me?.is_owner ? '<button id="aigo" style="background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700">✨ ถาม AI ว่ากี่แคล</button>' : ''}
+    <button id="aigo" style="background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700">✨ ถาม AI ว่ากี่แคล</button>
     <div id="res"></div>`);
   newView();
   $('#back').onclick = renderDiary;
@@ -727,8 +727,8 @@ function renderLibrary() {
     ${libSeg('library')}
     <input id="s" type="search" placeholder="ค้นหาเมนู เช่น กะเพรา" aria-label="ค้นหาเมนู">
     <div class="grid" style="--n:2;gap:6px"><button class="pri" id="scan" style="padding:6px 4px;font-size:14px">สแกนบาร์โค้ด</button><button class="pri" id="ocrgo" style="padding:6px 4px;font-size:14px">ถ่ายฉลาก</button><button class="pri" id="build" style="padding:6px 4px;font-size:14px">+ สร้างจากวัตถุดิบ</button><button class="pri" id="new" style="padding:6px 4px;font-size:14px">+ เมนูที่รู้แคล</button></div>
+    <button id="aigo" style="background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700">✨ ถาม AI ว่ากี่แคล</button>
     <div id="cats" style="display:flex;gap:6px;overflow-x:auto;position:relative;padding:2px 0 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain">${['ทั้งหมด', ...CATS, 'ของฉัน'].map((c, i) => `<button data-c="${i - 1}" style="flex:0 0 auto;white-space:nowrap;padding:0 18px;font-size:14px">${c}</button>`).join('')}</div>
-    <div id="aibox"></div>
     <span class="mute">แตะเมนูเพื่อบันทึกลงวันนี้</span>
     <div class="grid" style="--n:3" id="grid"></div>`);
   const show = () => {
@@ -736,8 +736,6 @@ function renderLibrary() {
     const mineCat = S.cat === CATS.length;
     const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => ((a.c < 0 || a.prod ? 0 : 1) - (b.c < 0 || b.prod ? 0 : 1)) || addedAt(b) - addedAt(a)); // ที่เพิ่มกันเองขึ้นก่อน
     $$('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === S.cat));
-    $('#aibox').innerHTML = text ? aiButton(text) : '';
-    if ($('#ai')) $('#ai').onclick = () => { S.day = today(); askAi(text, mealNow(), () => go('library')); };
     // ตอนค้นหา โชว์เป็นแถวพร้อมสารอาหาร ตอนเลื่อนดูเฉย ๆ เป็นตารางรูปเหมือนเดิม
     $('#grid').className = text ? 'card' : 'grid';
     $('#grid').innerHTML = text && list.length ? ROW_KEY + `<div>${foodRows(list.slice(0, 60))}</div>` : list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${perText(f)}${(f.prod && f.c !== -1) || f.menu ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
@@ -749,6 +747,12 @@ function renderLibrary() {
   // หมวดที่เลือกไว้อาจอยู่นอกจอ เลื่อนแถวให้เห็น
   const chosen = $(`[data-c="${S.cat}"]`);
   if (chosen) $('#cats').scrollLeft = chosen.offsetLeft - ($('#cats').clientWidth - chosen.offsetWidth) / 2;
+  if ($('#aigo')) $('#aigo').onclick = () => {
+    const text = $('#s').value.trim();
+    if (text) { S.day = today(); return askAi(text, mealNow(), () => go('library')); }
+    $('#s').focus();
+    toast('พิมพ์ชื่ออาหารก่อน แล้วกดถาม AI');
+  };
   $('#new').onclick = () => renderNewFood('', () => renderLibrary(), renderLibrary);
   $('#scan').onclick = () => { S.day = today(); renderScan(mealNow(), () => go('library')); };
   $('#ocrgo').onclick = () => { S.day = today(); renderLabelFood(mealNow(), () => go('library')); };
