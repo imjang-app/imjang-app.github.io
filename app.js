@@ -287,7 +287,7 @@ async function renderDiary() {
     <div class="card">${MEALS.map((m, i) => {
       const items = list.filter((x) => x.meal === i);
       return `<div class="col meal"><div class="row">${pic(MEALPIC[i], 40)}<h2 class="grow">อาหาร${m}</h2><b>${num(sum(items))}</b></div>
-      ${items.map((x) => `<div class="row" style="padding-left:48px;font-size:14px"><span class="grow">${esc(x.name)}</span><span class="mute">${num(x.kcal)}</span><button class="link" data-del="${x.id}" aria-label="ลบ ${esc(x.name)}">✕</button></div>`).join('')}
+      ${items.map((x) => `<div class="row" style="padding-left:48px;font-size:14px"><button class="plain row grow" data-edit="${x.id}" aria-label="แก้ ${esc(x.name)}" style="padding:0;min-width:0;text-align:left;font-size:14px;justify-content:flex-start;border-radius:0"><span class="grow" style="text-align:left">${esc(x.name)}</span><span class="mute">${num(x.kcal)}</span><span class="acc" aria-hidden="true">›</span></button><button class="link" data-del="${x.id}" aria-label="ลบ ${esc(x.name)}">✕</button></div>`).join('')}
       <button class="link" data-meal="${i}">+ บันทึกอาหาร</button></div>`;
     }).join('')}</div>`);
   on('[data-day]', (el) => { S.day = el.dataset.day; renderDiary(); });
@@ -295,6 +295,54 @@ async function renderDiary() {
   $('#next').onclick = () => { S.day = addDays(day, 7); renderDiary(); };
   on('[data-del]', async (el) => { await q(db.from('food_logs').delete().eq('id', el.dataset.del)); renderDiary(); });
   on('[data-meal]', (el) => renderAdd(Number(el.dataset.meal)));
+  on('[data-edit]', (el) => renderEditLog(list.find((x) => String(x.id) === el.dataset.edit)));
+}
+// แก้รายการที่บันทึกไปแล้ว: ชื่อ จำนวน แคล มื้อ
+function renderEditLog(row) {
+  const m = row.name.match(/^(.*?)(?: \(×([\d.]+)\))?$/);
+  const oldBase = m[1], oldQty = Number(m[2]) || 1;
+  let qty = oldQty;
+  page(`<button class="link" id="back">‹ ไดอารี่</button><h1>แก้รายการ</h1>
+    <form class="card" id="ef">
+      <label>ชื่อ<input name="name" required maxlength="105" value="${esc(oldBase)}"></label>
+      <div class="row"><span class="grow">จำนวน</span><button type="button" id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button type="button" id="p" aria-label="เพิ่มจำนวน">+</button></div>
+      <label>แคลรวม (kcal)<input name="kcal" type="number" inputmode="numeric" min="0" max="10000" required value="${row.kcal}"></label>
+      <label>มื้อ<select name="meal">${MEALS.map((t, i) => `<option value="${i}" ${i === row.meal ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <button class="pri">บันทึกการแก้ไข</button></form>`);
+  newView();
+  const form = $('#ef').elements;
+  // ปรับจำนวนแล้วแคลเปลี่ยนตามสัดส่วน (ยังพิมพ์ทับเองได้)
+  let perOne = row.kcal / oldQty;
+  form.kcal.oninput = () => { perOne = Number(form.kcal.value) / qty; };
+  const set = (next) => {
+    qty = Math.round(next * 1000) / 1000;
+    $('#q').textContent = qty;
+    form.kcal.value = Math.min(10000, Math.round(perOne * qty));
+  };
+  $('#q').textContent = qty;
+  $('#m').onclick = () => set(Math.max(0.25, qty - (qty <= 1 ? 0.25 : 0.5)));
+  $('#p').onclick = () => set(Math.min(100, qty + (qty < 1 ? 0.25 : 0.5)));
+  $('#back').onclick = renderDiary;
+  $('#ef').onsubmit = async (e) => {
+    e.preventDefault();
+    const base = form.namedItem('name').value.replace(/×/g, 'x').trim();
+    if (!base) return toast('ใส่ชื่อก่อน');
+    const btn = $('#ef .pri');
+    btn.disabled = true;
+    try {
+      // เปลี่ยนชื่อแล้วให้โปรตีน คาร์บ ไขมัน ตามไปด้วย
+      if (base !== oldBase && S.myPF?.[oldBase] && !S.myPF[base]) {
+        S.myPF = { ...S.myPF, [base]: S.myPF[oldBase] };
+        await kvSet('myfoods', S.myPF);
+      }
+      await q(db.from('food_logs').update({ name: base + (qty !== 1 ? ` (×${qty})` : ''), kcal: Math.round(Number(form.kcal.value)), meal: Number(form.meal.value) }).eq('id', row.id));
+      toast('แก้แล้ว');
+      renderDiary();
+    } catch {
+      btn.disabled = false;
+      toast('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }
+  };
 }
 
 function renderAdd(meal) {
