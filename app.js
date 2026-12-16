@@ -461,8 +461,10 @@ async function noteTime(row, time) {
 // แก้รายการที่บันทึกไปแล้ว: ชื่อ จำนวน แคล มื้อ เวลา
 async function renderEditLog(row) {
   const loading = newView();
-  const oldTime = (await logTimes(row.day))[row.id] || '';
+  const [times, savedPF] = await Promise.all([logTimes(row.day), kvGet('logpf:' + row.day.slice(0, 7), {}).catch(() => ({}))]);
+  const oldTime = times[row.id] || '';
   if (loading !== S.view) return;
+  const macro = macrosOfLog(row, savedPF), nutri = nutrientsOf(row.name) || [];
   const m = row.name.match(/^(.*?)(?: \(×([\d.]+)\))?$/);
   const oldBase = m[1], oldQty = Number(m[2]) || 1;
   let qty = oldQty;
@@ -474,19 +476,29 @@ async function renderEditLog(row) {
       <input type="hidden" name="meal" value="${row.meal}">
       <label>กินตอนกี่โมง<input name="time" type="time" value="${oldTime}"></label>
       <button class="pri">บันทึกการแก้ไข</button>
-      <button type="button" id="rm" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบรายการนี้</button></form>`);
+      <button type="button" id="rm" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบรายการนี้</button></form>
+    <div class="card" id="nutri"></div>`);
+  const drawNutri = () => {
+    const r = qty / oldQty, val = (x) => (x == null || Number.isNaN(x) ? '—' : num(Math.round(x * r)));
+    const line = (icon, label, x, unit) => `<div class="between" style="padding:8px 0;border-top:1.5px solid var(--line)"><span>${icon} ${label}</span><b>${val(x)}${x == null ? '' : ' ' + unit}</b></div>`;
+    $('#nutri').innerHTML = `<div class="between"><h2>โภชนาการ</h2><b class="acc">${num(Number($('#ef').elements.kcal.value) || 0)} kcal</b></div>
+      ${macro || nutri.some((x) => x != null) ? `<div>${line('🥩', 'โปรตีน', macro?.p, 'ก.')}${line('🍞', 'คาร์บ', macro?.c, 'ก.')}${line('🧀', 'ไขมัน', macro?.f, 'ก.')}${line('🍬', 'น้ำตาล', nutri[0], 'ก.')}${line('🧂', 'โซเดียม', nutri[1], 'มก.')}${line('🥚', 'คอเลสเตอรอล', nutri[2], 'มก.')}${line('🥦', 'ใยอาหาร', nutri[3], 'ก.')}</div>
+      <span class="tiny">ค่าประมาณ ตามจำนวนที่เลือก · — คือยังไม่มีข้อมูล</span>` : '<span class="mute">รายการนี้มีแค่แคล ยังไม่มีข้อมูลโภชนาการ</span>'}`;
+  };
   newView();
   const form = $('#ef').elements;
   // ปรับจำนวนแล้วแคลเปลี่ยนตามสัดส่วน (ยังพิมพ์ทับเองได้)
   let perOne = row.kcal / oldQty;
   form.time.oninput = () => { if (form.time.value) form.meal.value = String(mealAt(form.time.value)); };
-  form.kcal.oninput = () => { perOne = Number(form.kcal.value) / qty; };
+  form.kcal.oninput = () => { perOne = Number(form.kcal.value) / qty; drawNutri(); };
   const set = (next) => {
     qty = Math.round(next * 1000) / 1000;
     $('#q').textContent = qty;
     form.kcal.value = Math.min(10000, Math.round(perOne * qty));
+    drawNutri();
   };
   $('#q').textContent = qty;
+  drawNutri();
   $('#m').onclick = () => set(Math.max(0.25, qty - (qty <= 1 ? 0.25 : 0.5)));
   $('#p').onclick = () => set(Math.min(100, qty + (qty < 1 ? 0.25 : 0.5)));
   $('#back').onclick = renderDiary;
