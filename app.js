@@ -514,6 +514,44 @@ async function renderEditLog(row) {
   };
 }
 
+// ผลค้นหาแบบแถว: รูป ชื่อ แคลต่อที่ คาร์บ/โปรตีน/ไขมัน และปุ่ม + บันทึก 1 ที่ทันที
+function rowMacros(f) {
+  if (f.prod && [f.prod.protein, f.prod.carb, f.prod.fat].some((x) => x != null)) return { c: f.prod.carb, p: f.prod.protein, f: f.prod.fat };
+  const m = macrosOf(f.n);
+  if (m) return m;
+  return f.menu?.protein != null ? { c: null, p: f.menu.protein, f: f.menu.fat } : null;
+}
+function foodRows(list) {
+  const g = (x) => (x == null ? '–' : num(Math.round(Number(x))));
+  return list.map((f, i) => {
+    const m = rowMacros(f), sv = servOf(f.n);
+    const per = sv ? `${num(sv[0])} ${sv[1]}` : f.prod?.serving ? esc(f.prod.serving) : '1 ที่';
+    return `<div style="display:flex;align-items:center;gap:6px;padding:10px 0;border-top:1.5px solid var(--line)">
+      <button type="button" class="plain" data-open="${i}" style="flex:1;min-width:0;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;padding:0;height:auto;text-align:left;border:0;border-radius:0;background:none;box-shadow:none">
+        <span style="flex:0 0 64px;display:flex;justify-content:center">${foodPic(f, 60)}</span>
+        <span style="min-width:0;display:flex;flex-direction:column;gap:2px"><b style="overflow-wrap:anywhere">${esc(f.n)}</b>
+          <span class="mute" style="font-size:13px;font-weight:300">${num(f.k)} แคลอรี · ${per}</span>
+          ${m ? `<span style="font-size:13px;display:flex;gap:12px;flex-wrap:wrap"><span aria-label="คาร์บ">🍞 ${g(m.c)} ก.</span><span aria-label="โปรตีน">🥩 ${g(m.p)} ก.</span><span aria-label="ไขมัน">🧀 ${g(m.f)} ก.</span></span>` : ''}</span></button>
+      <button type="button" data-quick="${i}" aria-label="บันทึก ${esc(f.n)} 1 ที่" style="flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;border:2.5px solid var(--acc);background:var(--card);color:var(--acc);font-size:26px;line-height:1;display:flex;align-items:center;justify-content:center">+</button></div>`;
+  }).join('');
+}
+const ROW_KEY = '<span class="tiny">🍞 คาร์บ · 🥩 โปรตีน · 🧀 ไขมัน · กด + บันทึก 1 ที่</span>';
+async function quickLog(food, meal, btn) {
+  btn.disabled = true;
+  try {
+    const time = S.day === today() ? timeNow() : '';
+    const logged = await q(db.from('food_logs').insert({ day: S.day, meal: time ? mealAt(time) : meal, name: food.n.slice(0, 120), kcal: Math.round(food.k) }).select().single());
+    if (food.menu?.protein != null) await noteMacros(logged, [Number(food.menu.protein), Number(food.menu.fat) || 0, food.k]).catch(() => {});
+    await noteTime(logged, time).catch(() => {});
+    await noteMeal(S.day, Math.round(food.k), time).catch(() => {});
+    toast(`บันทึก ${food.n} แล้ว`);
+    btn.textContent = '✓';
+    setTimeout(() => { btn.textContent = '+'; btn.disabled = false; }, 1500);
+  } catch {
+    btn.disabled = false;
+    toast('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+  }
+}
 function renderAdd(meal) {
   page(`<button class="link" id="back">‹ ไดอารี่</button><h1>บันทึกอาหาร</h1>
     <input id="s" type="search" placeholder="พิมพ์ชื่อเมนู เช่น กระเพรา" aria-label="พิมพ์ชื่อเมนู">
@@ -531,9 +569,10 @@ function renderAdd(meal) {
     const list = text ? suggest(text) : allFoods().filter((f) => ['โจ๊กหมูใส่ไข่', 'กะเพราหมูสับ', 'ไข่ต้ม', 'กล้วยหอม'].includes(f.n));
     $('#res').className = 'card';
     $('#res').innerHTML = `<span class="mute">${text ? (list.length ? 'ใกล้เคียง' : 'ไม่พบในคลัง') : 'กินบ่อย'}</span>
-      ${list.map((f, i) => `<button class="row left" data-i="${i}">${foodPic(f, 36)}<span class="grow" style="text-align:left">${esc(f.n)}</span><span class="mute">${num(f.k)}${servOf(f.n) ? ' kcal' + perText(f) : ''}</span></button>`).join('')}
+      ${list.length ? ROW_KEY : ''}<div>${foodRows(list)}</div>
       ${text ? '<button id="new">+ เพิ่มเป็นเมนูใหม่</button>' : ''}`;
-    $$('[data-i]').forEach((b) => { b.onclick = () => renderChosen(meal, list[b.dataset.i]); });
+    on('[data-open]', (el) => renderChosen(meal, list[el.dataset.open]));
+    on('[data-quick]', (el) => quickLog(list[el.dataset.quick], meal, el));
     if ($('#new')) $('#new').onclick = () => renderNewFood(text, (f) => renderChosen(meal, f), () => renderAdd(meal));
   };
   $('#s').oninput = show;
@@ -687,8 +726,11 @@ function renderLibrary() {
     const mineCat = S.cat === CATS.length;
     const list = allFoods().filter((f) => (S.cat === -1 || (mineCat ? f.c === -1 : f.c === S.cat)) && f.n.includes(text)).sort((a, b) => ((a.c < 0 || a.prod ? 0 : 1) - (b.c < 0 || b.prod ? 0 : 1)) || addedAt(b) - addedAt(a)); // ที่เพิ่มกันเองขึ้นก่อน
     $$('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === S.cat));
-    $('#grid').innerHTML = list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${perText(f)}${(f.prod && f.c !== -1) || f.menu ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
-    on('[data-f]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f]); });
+    // ตอนค้นหา โชว์เป็นแถวพร้อมสารอาหาร ตอนเลื่อนดูเฉย ๆ เป็นตารางรูปเหมือนเดิม
+    $('#grid').className = text ? 'card' : 'grid';
+    $('#grid').innerHTML = text && list.length ? ROW_KEY + `<div>${foodRows(list.slice(0, 60))}</div>` : list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${perText(f)}${(f.prod && f.c !== -1) || f.menu ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
+    on('[data-f], [data-open]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f ?? el.dataset.open]); });
+    on('[data-quick]', (el) => { S.day = today(); quickLog(list[el.dataset.quick], mealNow(), el); });
   };
   $('#s').oninput = show;
   on('[data-c]', (el) => { S.cat = Number(el.dataset.c); show(); });
