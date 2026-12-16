@@ -264,6 +264,8 @@ function healthCard(kind, save, saveDays) {
   };
   $('#edit').scrollIntoView({ block: 'nearest' });
 }
+// ไอคอนของกิจกรรมที่บันทึก ดูจากหมวดที่ชื่อนั้นอยู่
+const actIcon = (name) => (name === HK_EX ? 'shoe' : ACTS.find(([, , list]) => list.some(([n]) => n === name))?.[0] || 'dumbbell');
 async function renderHealth() {
   const v = newView();
   const day = today(), month = day.slice(0, 7);
@@ -288,7 +290,7 @@ async function renderHealth() {
     <button type="button" id="hkex">🏃 ดึงออกกำลังกายจากแอปสุขภาพ</button>
     <div id="edit"></div>
     <div class="card" id="exrep"><div class="between"><h2>ออกกำลังกายวันนี้</h2><b class="acc">${num(burned[6])} kcal</b></div>
-      ${moves.map((x) => `<div class="row"><span class="grow" style="font-weight:600">${x.name === HK_EX ? 'ออกกำลังกาย (จากแอปสุขภาพ)' : esc(x.name)}</span><span class="mute">${num(x.minutes)} นาที</span><b>${num(x.kcal)} kcal</b></div>`).join('') || '<span class="mute">วันนี้ยังไม่ได้บันทึก</span>'}
+      ${moves.map((x) => `<div class="row" style="gap:10px">${pic(actIcon(x.name), 52)}<span class="col grow" style="gap:0;min-width:0;text-align:left"><b style="overflow-wrap:anywhere">${x.name === HK_EX ? 'ออกกำลังกาย (จากแอปสุขภาพ)' : esc(x.name)}</b><span class="mute" style="font-size:13px">⏱️ ${num(x.minutes)} นาที</span></span><b style="flex-shrink:0;padding:6px 10px;border-radius:99px;background:var(--soft);color:var(--acc);font-size:14px">🔥 ${num(x.kcal)}</b></div>`).join('') || `<div class="col center" style="gap:4px">${pic('dumbbell', 72)}<span class="mute">วันนี้ยังไม่ได้ออก ไปขยับกันหน่อย</span></div>`}
       ${moves.length ? `<div class="between" style="border-top:1.5px solid var(--line);padding-top:8px"><span>รวม ${num(minutes)} นาที</span><b>${num(burned[6])} kcal</b></div>` : ''}
       <button type="button" id="exadd">+ บันทึกออกกำลังกาย</button>
       <b>7 วัน · รวม ${num(burned.reduce((a, x) => a + x, 0))} kcal</b>
