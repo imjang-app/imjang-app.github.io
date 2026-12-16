@@ -434,6 +434,7 @@ function renderAdd(meal) {
   $('#s').oninput = show;
   show();
 }
+const ingButton = (id, text) => `<button type="button" id="${id}" style="display:flex;align-items:center;justify-content:center;gap:10px;min-height:54px;background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700;box-shadow:0 4px 0 var(--acc)"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M4 20h4L19 9a2.800 2.800 0 0 0-4-4L4 16zM13.500 6.500l4 4"/></svg>${text}</button>`;
 function renderChosen(meal, food) {
   if (food.prod) return renderProduct(meal, food.prod, () => go('library'));
   const drink = CATS[food.c] === 'เครื่องดื่ม';
@@ -444,13 +445,13 @@ function renderChosen(meal, food) {
   const total = () => Math.round((food.k + tops.reduce((a, t, i) => a + t[1] * count[i], 0)) * qty);
   page(`<button class="link" id="back">‹ เลือกใหม่</button>
     <div class="card center"><div id="fpic">${foodPic(food, photoOf(food) ? 140 : 72)}</div><h2>${esc(food.n)}</h2><span class="big" id="k"></span>${mineRow ? `<label class="link" style="display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;min-height:44px;cursor:pointer">${CAM}${photoOf(food) ? 'เปลี่ยนรูปเมนู' : 'ถ่ายรูป / แนบรูปเมนู'}<input id="fphoto" type="file" accept="image/*" hidden></label>` : ''}</div>
+    ${mineRow ? ingButton('again', 'ครั้งนี้ใส่ไม่เท่าเดิม ปรับวัตถุดิบ') : ''}
+    ${!mineRow && !drink && FOODS.some((x) => x.n === food.n) ? ingButton('custom', 'ทำเอง? แก้หรือเพิ่มวัตถุดิบ') : ''}
     ${tops.length ? `<span class="mute">ท็อปปิ้ง (แตะซ้ำได้ 2)</span><div class="grid" style="--n:3">${tops.map((t, i) => `<button class="tile" data-t="${i}"></button>`).join('')}</div>` : ''}
     <span class="mute">กินไปเท่าไร</span>${portionButtons()}
     <div class="row"><span class="grow">หรือปรับเอง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
     ${whenFields(meal)}
     <button class="pri" id="save">บันทึก</button>
-    ${mineRow ? '<button type="button" id="again">ครั้งนี้ใส่ไม่เท่าเดิม ปรับวัตถุดิบ</button>' : ''}
-    ${!mineRow && !drink && FOODS.some((x) => x.n === food.n) ? '<button type="button" id="custom">ทำเอง? แก้หรือเพิ่มวัตถุดิบ</button>' : ''}
     ${mineRow ? `<button type="button" id="rmfood" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบเมนูนี้ออกจากคลัง</button>` : ''}`);
   newView();
   bindWhen();
