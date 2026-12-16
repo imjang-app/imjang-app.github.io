@@ -198,13 +198,14 @@ const foodByName = (name) => allFoods().find((f) => name === f.n || name.startsW
 
 /* ---------- หน้าหลัก ---------- */
 let homePage = 0;
+const homeRing = (fraction, big, font) => ring(130, fraction, 'var(--acc)', big, '').replace('width="130" height="130"', 'style="width:100%;max-width:132px;height:auto"').replace('y="100"', 'y="108"').replace('font-size="38"', `font-size="${font}"`);
 async function renderHome() {
   const v = newView();
   const day = today();
   // น้ำหนักรายวันเก็บแยกเป็นรายเดือน จะได้เทียบกับครั้งก่อนได้
   const monthKey = 'weight:' + day.slice(0, 7);
   const lastMonthKey = 'weight:' + addDays(day.slice(0, 8) + '01', -1).slice(0, 7);
-  const [foods, water, diet, weights, lastMonth] = await Promise.all([q(mine('food_logs').eq('day', day).order('id')), q(mine('water_logs').eq('day', day)), kvGet('diet', { lift: false }), kvGet(monthKey, {}), kvGet(lastMonthKey, {})]);
+  const [foods, water, diet, weights, lastMonth, fast] = await Promise.all([q(mine('food_logs').eq('day', day).order('id')), q(mine('water_logs').eq('day', day)), kvGet('diet', { lift: false }), kvGet(monthKey, {}), kvGet(lastMonthKey, {}), kvGet('if', { plan: 2, start: 12, since: null })]);
   const { ml } = await kvGet('water', { ml: 250 }); // ขนาดแก้ว/ขวดที่ผู้ใช้ตั้งเอง
   if (v !== S.view) return;
   const history = { ...lastMonth, ...weights };
@@ -229,9 +230,16 @@ async function renderHome() {
   const missing = foods.length - known.length;
   const pageWidth = () => $('#big').clientWidth + 16; // 16 = ช่องว่างระหว่างหน้า
   const markDot = () => $$('[data-pg]').forEach((d) => d.classList.toggle('on', Number(d.dataset.pg) === homePage));
+  const tickIf = () => {
+    const el = $('#ifring');
+    if (!el) return;
+    const p = fastPhase(fast, Date.now());
+    const s = Math.ceil(p.left / 1000), two = (n) => String(n).padStart(2, '0');
+    el.innerHTML = homeRing(p.fraction, p.done ? 'ครบ' : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`, p.done ? 46 : 32) + `<span style="font-size:12px">${p.label.replace('อีกเท่านี้', 'อีก…')}</span><span class="tiny">IF ${FASTS[fast.plan][0]} ›</span>`;
+  };
   const draw = () => {
     // สองหน้าวางเรียงกัน ปัดซ้ายขวาได้
-    $('#big').innerHTML = `<div class="col slide"><div class="between"><button class="plain col center" id="body" style="gap:0">${avatar(128)}<span style="font-size:12px;text-decoration:underline;color:var(--acc)">${esc(S.body.weight)} กก.${S.body.waist ? ' · เอว ' + toIn(S.body.waist) + ' นิ้ว' : ''}</span></button>${ring(172, eaten / goal, 'var(--acc)', num(Math.abs(left)), (left >= 0 ? 'กินได้อีก / ' : 'เกินเป้า / ') + num(goal))}</div>
+    $('#big').innerHTML = `<div class="col slide"><div style="display:grid;grid-template-columns:auto 1fr 1fr;gap:6px;align-items:center"><button class="plain col center" id="body" style="gap:0;padding:0;min-width:0">${avatar(92)}<span style="font-size:12px;text-decoration:underline;color:var(--acc)">${esc(S.body.weight)} กก.${S.body.waist ? ' · เอว ' + toIn(S.body.waist) + ' นิ้ว' : ''}</span></button><div class="col center" style="gap:2px;min-width:0">${homeRing(eaten / goal, num(Math.abs(left)), 46)}<span style="font-size:12px">${left >= 0 ? 'กินได้อีก' : 'เกินเป้า'}</span><span class="tiny">เป้า ${num(goal)} kcal</span></div><button class="plain col center" id="ifgo" style="gap:2px;padding:0;min-width:0" aria-label="อดอาหารแบบ IF"><span id="ifring" class="col center" style="width:100%;gap:2px"></span></button></div>
          <div class="grid" style="--n:3;border-top:2px dashed var(--line);padding-top:8px">${macro('egg', 'โปรตีน', got('p'), protein, 'var(--p)')}${macro('rice', 'คาร์บ', got('c'), carb, '#A67C00')}${macro('avocado', 'ไขมัน', got('f'), fat, '#7B4BB7')}</div>
          <div class="row" style="justify-content:center;gap:8px">${diet.p ? '' : `<button id="lift" aria-pressed="${diet.lift}" style="font-size:13px">${diet.lift ? '✓ ' : ''}ฉันเล่นเวท</button>`}<button data-back="goals" style="font-size:13px">แก้เป้าเอง</button></div>
          <div class="tiny center">${diet.kcal || diet.p || diet.c != null || diet.f ? 'ใช้เป้าที่ตั้งเอง · ' : ''}ค่าประมาณ ไม่ได้วัดจริง${missing ? ' · ไม่รวม ' + missing + ' รายการที่ไม่มีข้อมูล' : ''}</div></div>
@@ -240,6 +248,8 @@ async function renderHome() {
     $('#big').scrollLeft = homePage * pageWidth();
     markDot();
     if ($('#body')) $('#body').onclick = () => go('body');
+    $('#ifgo').onclick = () => go('fasting');
+    tickIf();
     if ($('#lift')) $('#lift').onclick = async () => {
       diet.lift = !diet.lift;
       ({ protein, carb, fat } = macroGoals(diet));
@@ -259,6 +269,7 @@ async function renderHome() {
     <div class="card"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal</span></div>
     ${foods.map((x) => `<div class="row">${icon(foodByName(x.name), 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div><div class="tiny">${MEALS[x.meal]}</div></div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
     <div class="grid"><button class="pri" id="add">${ui('log')} บันทึก</button><button id="lib">${ui('book')} คลังอาหาร</button></div>`);
+  timer = setInterval(tickIf, 1000);
   draw();
   on('[data-pg]', (el) => $('#big').scrollTo({ left: Number(el.dataset.pg) * pageWidth(), behavior: 'smooth' }));
   $('#big').onscroll = () => { homePage = Math.round($('#big').scrollLeft / pageWidth()); markDot(); };
