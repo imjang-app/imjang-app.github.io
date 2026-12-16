@@ -358,6 +358,124 @@ function productIngredient(p) {
   return [String(p.name).slice(0, 60), (Number(p.kcal) || 0) * k, (Number(p.protein) || 0) * k, (Number(p.fat) || 0) * k, [['ครั้ง', grams || 100]], !grams];
 }
 
+// อ่านตารางโภชนาการจากรูปด้วย Tesseract ในเครื่อง (ฟรี รูปไม่ถูกส่งออกไปไหน)
+let ocr = null;
+function loadOcr() {
+  ocr ||= new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    s.onload = ok;
+    s.onerror = () => { s.remove(); fail(new Error('load')); };
+    document.head.appendChild(s);
+  }).then(() => Tesseract.createWorker(['tha'], 1));
+  ocr.catch(() => { ocr = null; });
+  return ocr;
+}
+function parseLabel(text) {
+  // ตัดวรรณยุกต์ออกก่อนเทียบคำ เพราะเป็นส่วนที่อ่านผิดบ่อยที่สุด
+  const lines = String(text).split('\n').map((l) => l.replace(/[็-๎]/g, '').replace(/ำ/g, 'า').replace(/(\d),(\d{3})/g, '$1$2').toLowerCase());
+  const G = /(\d+(?:\.\d+)?)\s*(?:กรัม|กรม|ก\.|g\b)/, MG = /(\d+(?:\.\d+)?)\s*(?:มิลลิกรัม|มิลลิกรม|มก|mg)/, KCAL = /(\d+(?:\.\d+)?)\s*(?:กิโลแคล|kcal)/;
+  const find = (key, unit, skip) => {
+    for (const l of lines) {
+      const at = l.search(key);
+      if (at < 0 || (skip && skip.test(l))) continue;
+      const m = unit.exec(l.slice(at));
+      if (m) return Number(m[1]);
+    }
+    return null;
+  };
+  const all = lines.join('\n');
+  const size = /(?:หนวยบริโภค|serving size)[^\n]*?\(\s*(\d+(?:\.\d+)?)\s*(กรัม|กรม|กร|มล|มิลลิลิตร|g|ml)/.exec(all);
+  return {
+    kcal: find(/ลังงานทังหมด|ลังงาน|energy|calories/, KCAL, /จากไขมัน|from fat|วันละ|per day/) ?? find(/calories/, /(\d+)/, /from fat/),
+    protein: find(/ปรตีน|protein/, G),
+    carb: find(/คารโบไฮเดรต|carbohydrate/, G),
+    fat: find(/ไขมันทังหมด|total fat|ไขมัน/, G, /อิมตัว|saturated|จากไขมัน/),
+    sugar: find(/นาตาล|sugar/, G, /ทราย/),
+    sodium: find(/[ซช]เดียม|sodium/, MG),
+    serving: size ? `${size[1]} ${/มล|มิลลิ|ml/.test(size[2]) ? 'มล.' : 'กรัม'}` : null,
+  };
+}
+async function readLabel(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const worker = await Promise.race([loadOcr(), new Promise((_, no) => setTimeout(() => no(new Error('load')), 60000))]);
+    return parseLabel((await worker.recognize(c)).data.text);
+  } finally { URL.revokeObjectURL(url); }
+}
+// ปุ่มถ่ายฉลาก + เติมค่าที่อ่านได้ลงช่องในฟอร์ม (ช่องตั้งชื่อตาม kcal, protein, carb, fat, sugar, sodium)
+const labelPicker = () => `<label id="ocrl" style="display:flex;flex-direction:row;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:0 14px;border-radius:26px;background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700;cursor:pointer">${CAM}ถ่ายตารางโภชนาการ ให้แอปอ่านให้<input id="ocrf" type="file" accept="image/*" hidden></label>
+  <span class="mute center" id="ocrmsg" role="status"></span><div class="center" id="ocrpic"></div>`;
+function bindLabel(form, after = () => {}) {
+  let shown = null;
+  $('#ocrf').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const msg = $('#ocrmsg');
+    msg.textContent = 'กำลังอ่านฉลาก… (ครั้งแรกนานหน่อย)';
+    if (shown) URL.revokeObjectURL(shown);
+    shown = URL.createObjectURL(file);
+    $('#ocrpic').innerHTML = `<img src="${shown}" alt="รูปฉลากที่ถ่าย" style="max-width:100%;border-radius:16px">`;
+    try {
+      const got = await readLabel(file);
+      if (!msg.isConnected) return;
+      const keys = ['kcal', 'protein', 'carb', 'fat', 'sugar', 'sodium'];
+      const n = keys.filter((k) => got[k] != null && form.namedItem(k)).length;
+      keys.forEach((k) => { const el = form.namedItem(k); if (el) el.value = got[k] ?? ''; });
+      after(got);
+      msg.textContent = n ? 'อ่านได้แล้ว เทียบตัวเลขกับรูปก่อนบันทึกนะ ช่องที่ว่างคืออ่านไม่ออก' : 'อ่านไม่ออก ลองถ่ายให้ตรง ใกล้ ๆ ไม่มีแสงสะท้อน หรือกรอกเองได้';
+    } catch {
+      if (msg.isConnected) msg.textContent = 'อ่านไม่สำเร็จ เช็กเน็ตแล้วลองใหม่ หรือกรอกเองได้';
+    }
+  };
+}
+// สินค้าไม่มีบาร์โค้ด: ถ่ายฉลาก ตรวจตัวเลข ตั้งชื่อ แล้วเก็บเป็นเมนู
+function renderLabelFood(meal, back) {
+  const field = (k, label, required) => `<label>${label}<input name="${k}" type="number" step="any" min="0" max="${k === 'kcal' ? 5000 : 100000}" inputmode="decimal" ${required ? 'required' : ''}></label>`;
+  page(`<button class="link" id="back">‹ กลับ</button><h1>ถ่ายฉลากโภชนาการ</h1>
+    ${labelPicker()}
+    <form class="card" id="of"><label>ชื่อสินค้า<input name="name" required maxlength="80" placeholder="เช่น หมูกระจก"></label>
+      <h2 id="per">ค่าต่อหนึ่งหน่วยบริโภค</h2>
+      <div class="grid">${field('kcal', 'พลังงาน (kcal)', true)}${field('protein', 'โปรตีน (g)')}${field('carb', 'คาร์บ (g)')}${field('fat', 'ไขมัน (g)')}</div>
+      <button class="pri">บันทึกสินค้านี้</button></form>`);
+  newView();
+  $('#back').onclick = back;
+  const form = $('#of');
+  bindLabel(form.elements, (got) => { $('#per').textContent = 'ค่าต่อหนึ่งหน่วยบริโภค' + (got.serving ? ` (${got.serving})` : ''); });
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = form.elements, n = (k) => Math.round((Number(f.namedItem(k).value) || 0) * 10) / 10;
+    const typed = f.namedItem('name').value.replace(/[+×]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!typed) return toast('ตั้งชื่อก่อน');
+    const name = freeName(typed);
+    if (!name) return f.namedItem('name').focus();
+    const btn = form.querySelector('.pri');
+    btn.disabled = true;
+    try {
+      const kcal = Math.round(n('kcal'));
+      const row = await q(db.from('foods').insert({ name, kcal }).select().single());
+      S.own.push(row);
+      S.myPF = { ...(await kvGet('myfoods', {})), [name]: [n('protein'), n('fat'), kcal, n('carb')] };
+      await kvSet('myfoods', S.myPF);
+      await markAdded(name);
+      if (name === typed) await offerShare(name, kcal, n('protein'), n('fat'), []);
+      renderChosen(meal, { n: name, k: kcal, c: -1, i: 'smile', g: '' });
+    } catch {
+      btn.disabled = false;
+      toast('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }
+  };
+}
+
 // ค่าประมาณสำหรับสินค้าที่ไม่มีฉลากในมือ: [ชื่อ, หนึ่งครั้งคือ, แคล, โปรตีน, คาร์บ, ไขมัน, น้ำตาล, โซเดียม]
 const ESTIMATES = {
   'เครื่องดื่ม': [
@@ -395,6 +513,7 @@ function renderLabelForm(meal, code, back, old = null) {
       <label>ชื่อสินค้า<input name="name" required maxlength="80" placeholder="เช่น เป๊ปซี่" value="${esc(b.name || '')}"></label>
       <label>รูปสินค้า (ไม่ใส่ก็ได้)<input id="photo" type="file" accept="image/*"></label>
       <div class="row" id="prev" hidden><span id="prevpic"></span><button type="button" class="link" id="nopic">เอารูปออก</button></div>
+      ${labelPicker()}
       <button type="button" id="web">ค้นค่าจากชื่อนี้ในเว็บ</button>
       <div id="hits" class="col" style="gap:6px"></div>
       <label>เป็นอะไร<select name="type" required><option value="">เลือกประเภท</option>${Object.keys(ESTIMATES).map((t) => `<option ${t === productType(old?.serving) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -409,6 +528,7 @@ function renderLabelForm(meal, code, back, old = null) {
   newView();
   $('#back').onclick = () => renderScan(meal, back);
   const form = $('#lf').elements;
+  bindLabel(form, (got) => { if (got.serving) form.serving.value = got.serving; });
   let image = safeImage(b.image), ownPhoto = !!image;
   const showPic = () => {
     $('#prev').hidden = !image;
