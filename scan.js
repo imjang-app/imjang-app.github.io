@@ -358,46 +358,7 @@ function productIngredient(p) {
   return [String(p.name).slice(0, 60), (Number(p.kcal) || 0) * k, (Number(p.protein) || 0) * k, (Number(p.fat) || 0) * k, [['ครั้ง', grams || 100]], !grams];
 }
 
-// อ่านตารางโภชนาการจากรูป: ให้ AI (askfood → Gemini) อ่านก่อน ถ้าใช้ไม่ได้ค่อยใช้ Tesseract ในเครื่อง
-let ocr = null;
-function loadOcr() {
-  ocr ||= new Promise((ok, fail) => {
-    const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-    s.onload = ok;
-    s.onerror = () => { s.remove(); fail(new Error('load')); };
-    document.head.appendChild(s);
-  }).then(() => Tesseract.createWorker(['tha'], 1));
-  ocr.catch(() => { ocr = null; });
-  return ocr;
-}
-function parseLabel(text) {
-  // ตัดวรรณยุกต์ออกก่อนเทียบคำ เพราะเป็นส่วนที่อ่านผิดบ่อยที่สุด
-  const lines = String(text).split('\n').map((l) => l.replace(/[็-๎]/g, '').replace(/ำ/g, 'า').replace(/(\d),(\d{3})/g, '$1$2').toLowerCase());
-  const G = /(\d+(?:\.\d+)?)\s*(?:กรัม|กรม|ก\.|g\b)/, MG = /(\d+(?:\.\d+)?)\s*(?:มิลลิกรัม|มิลลิกรม|มก|mg)/, KCAL = /(\d+(?:\.\d+)?)\s*(?:กิโลแคล|kcal)/;
-  const find = (key, unit, skip) => {
-    for (const l of lines) {
-      const at = l.search(key);
-      if (at < 0 || (skip && skip.test(l))) continue;
-      const m = unit.exec(l.slice(at));
-      if (m) return Number(m[1]);
-    }
-    return null;
-  };
-  const all = lines.join('\n');
-  const size = /(?:หนวยบริโภค|serving size)[^\n]*?\(\s*(\d+(?:\.\d+)?)\s*(กรัม|กรม|กร|มล|มิลลิลิตร|g|ml)/.exec(all);
-  return {
-    kcal: find(/ลังงานทังหมด|ลังงาน|energy|calories/, KCAL, /จากไขมัน|from fat|วันละ|per day/) ?? find(/calories/, /(\d+)/, /from fat/),
-    protein: find(/ปรตีน|protein/, G),
-    carb: find(/คารโบไฮเดรต|carbohydrate/, G),
-    fat: find(/ไขมันทังหมด|total fat|ไขมัน/, G, /อิมตัว|saturated|จากไขมัน/),
-    sugar: find(/นาตาล|sugar/, G, /ทราย/),
-    sodium: find(/[ซช]เดียม|sodium/, MG),
-    chol: find(/เลสเตอรอล|cholesterol/, MG),
-    fiber: find(/ใยอาหาร|fiber|fibre/, G),
-    serving: size ? `${size[1]} ${/มล|มิลลิ|ml/.test(size[2]) ? 'มล.' : 'กรัม'}` : null,
-  };
-}
+// อ่านตารางโภชนาการจากรูป: ให้ AI (askfood → Gemini) อ่าน · ไม่สำเร็จก็ให้ลองใหม่ ไม่เดาตัวเลข
 async function readLabelAi(canvas) {
   const image = canvas.toDataURL('image/jpeg', 0.82).split(',')[1];
   const { data, error } = await Promise.race([
@@ -425,10 +386,7 @@ async function readLabel(file) {
     c.width = Math.round(img.naturalWidth * k);
     c.height = Math.round(img.naturalHeight * k);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    let why;
-    try { return await readLabelAi(c); } catch (e) { why = e.message; }
-    const worker = await Promise.race([loadOcr(), new Promise((_, no) => setTimeout(() => no(new Error('load')), 60000))]);
-    return { ...parseLabel((await worker.recognize(c)).data.text), why };
+    return await readLabelAi(c);
   } finally { URL.revokeObjectURL(url); }
 }
 // ปุ่มถ่ายฉลาก + เติมค่าที่อ่านได้ลงช่องในฟอร์ม (ช่องตั้งชื่อตาม kcal, protein, carb, fat, sugar, sodium)
@@ -449,10 +407,9 @@ const labelPicker = () => `<label id="ocrl" style="display:flex;flex-direction:r
   <span class="mute center" id="ocrmsg" role="status"></span><div class="center" id="ocrpic"></div>${labelExample()}`;
 function bindLabel(form, after = () => {}) {
   let shown = null;
-  $('#ocrf').onchange = async (e) => {
-    const file = e.target.files[0];
-    e.target.value = '';
-    if (!file) return;
+  let run = 0;
+  const read = async (file) => {
+    const mine = ++run;
     const msg = $('#ocrmsg');
     msg.textContent = 'กำลังอ่านฉลาก… (ประมาณ 5–20 วินาที)';
     if ($('#ocreg')) $('#ocreg').style.display = 'none';
@@ -461,16 +418,29 @@ function bindLabel(form, after = () => {}) {
     $('#ocrpic').innerHTML = `<img src="${shown}" alt="รูปฉลากที่ถ่าย" style="max-width:100%;border-radius:16px">`;
     try {
       const got = await readLabel(file);
-      if (!msg.isConnected) return;
+      if (!msg.isConnected || mine !== run) return;
       const keys = ['kcal', 'protein', 'carb', 'fat', 'sugar', 'sodium', 'chol', 'fiber'];
       const n = keys.filter((k) => got[k] != null && form.namedItem(k)).length;
       keys.forEach((k) => { const el = form.namedItem(k); if (el) el.value = got[k] ?? ''; });
       after(got);
-      const lead = got.by === 'ai' ? '' : got.why === 'busy' ? 'โควตา AI ฟรีเต็มหรือคนใช้เยอะ เลยใช้ตัวอ่านธรรมดา · ' : 'ต่อ AI ไม่ได้ เลยใช้ตัวอ่านธรรมดา · ';
-      msg.textContent = lead + (n ? 'อ่านได้แล้ว เทียบตัวเลขกับรูปก่อนบันทึกนะ ช่องที่ว่างคืออ่านไม่ออก' : 'อ่านไม่ออก ลองถ่ายให้ตรง ใกล้ ๆ ไม่มีแสงสะท้อน หรือกรอกเองได้');
-    } catch {
-      if (msg.isConnected) msg.textContent = 'อ่านไม่สำเร็จ เช็กเน็ตแล้วลองใหม่ หรือกรอกเองได้';
+      msg.textContent = (n ? 'อ่านได้แล้ว เทียบตัวเลขกับรูปก่อนบันทึกนะ ช่องที่ว่างคืออ่านไม่ออก' : 'อ่านไม่ออก ลองถ่ายให้ตรง ใกล้ ๆ ไม่มีแสงสะท้อน หรือกรอกเองได้');
+    } catch (err) {
+      if (!msg.isConnected || mine !== run) return;
+      msg.textContent = err.message === 'busy' ? 'ตอนนี้ AI คนใช้เยอะหรือโควตาเต็ม รอสักครู่แล้วลองอีกครั้ง หรือกรอกเองได้ ' : 'อ่านไม่สำเร็จ เช็กเน็ตแล้วลองอีกครั้ง หรือกรอกเองได้ ';
+      const again = document.createElement('button');
+      again.type = 'button';
+      again.id = 'ocragain';
+      again.className = 'pri';
+      again.style.cssText = 'display:block;margin:8px auto 0;padding:0 18px';
+      again.textContent = 'ลองอีกครั้ง (ใช้รูปเดิม)';
+      again.onclick = () => read(file);
+      msg.appendChild(again);
     }
+  };
+  $('#ocrf').onchange = (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (file) read(file);
   };
 }
 // หนึ่งหน่วยบริโภคของสินค้าที่เพิ่มจากฉลาก: [จำนวน, 'กรัม' | 'มล.'] หรือ null
