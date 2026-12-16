@@ -441,6 +441,13 @@ const MORE_ACTS = {
   glove: [['ซ้อมมวยกับกระสอบทราย', 5.1]],
 };
 for (const [icon, , list] of ACTS) for (const a of MORE_ACTS[icon] || []) if (!list.some(([n]) => n === a[0])) list.push(a);
+// ชนิดกีฬาที่มีค่าแคล: [ชื่อ, คำค้นไทย+อังกฤษ, หมวด, MET]
+const SPORT_LIST = [["ฟุตบอล","ฟุตบอล Football","ball",8.7],["บาสเกตบอล","บาสเกตบอล Basketball","ball",7.5],["วอลเลย์บอล","วอลเลย์บอล Volleyball","ball",5.3],["แฮนด์บอล","แฮนด์บอล Handball","ball",5.8],["มินิฮอกกี้","มินิฮอกกี้ Mini Floor Hockey","ball",3.6],["อัลติเมตฟริสบี","อัลติเมตฟริสบี Ultimate Frisbee","ball",6.1],["คิกบอล","คิกบอล Kickball","ball",8.6],["เทนนิส","เทนนิส Tennis","ball",6.7],["ปิงปอง","ปิงปอง Table Tennis","ball",4.2],["ซ้อมมวยกับกระสอบทราย","ซ้อมมวยกระสอบทราย Boxing Bag Training","glove",5.1],["ว่ายน้ำทั่วไป","ว่ายน้ำทั่วไป Swimming","bike",8.6],["ระบำใต้น้ำ","ระบำใต้น้ำ Artistic Swimming","bike",9.5],["เดิน 3.2 กม./ชม.","เดิน 3.2 กม./ชม. Walking 3.2 km/h","walk",3.4],["เดิน 4.0 กม./ชม.","เดิน 4.0 กม./ชม. Walking 4.0 km/h","walk",3.7],["เดิน 4.8 กม./ชม.","เดิน 4.8 กม./ชม. Walking 4.8 km/h","walk",4.5],["เดิน 5.6 กม./ชม.","เดิน 5.6 กม./ชม. Walking 5.6 km/h","walk",5.5],["เดิน 6.4 กม./ชม.","เดิน 6.4 กม./ชม. Walking 6.4 km/h","walk",6.0],["วิ่งจ็อกกิ้งช้า","วิ่งจ็อกกิ้งช้า Slow Jogging","jog",6.7],["วิ่งจ็อกกิ้งทั่วไป","วิ่งจ็อกกิ้งทั่วไป Jogging","jog",8.4],["วิ่งจ็อกกิ้งเร็ว","วิ่งจ็อกกิ้งเร็ว Fast Jogging","jog",8.8],["วิ่ง 5.6 กม./ชม.","วิ่ง 5.6 กม./ชม. Running 5.6 km/h","jog",8.0],["วิ่ง 6.4 กม./ชม.","วิ่ง 6.4 กม./ชม. Running 6.4 km/h","jog",8.3],["วิ่ง 7.2 กม./ชม.","วิ่ง 7.2 กม./ชม. Running 7.2 km/h","jog",8.6],["วิ่ง 8.0 กม./ชม.","วิ่ง 8.0 กม./ชม. Running 8.0 km/h","jog",9.3],["อินไลน์สเกต","อินไลน์สเกต Inline Skating","bike",5.4],["สกี","สกี Skiing","ball",6.2],["ออกกำลังกายด้วยดัมเบล","ออกกำลังกายด้วยดัมเบล Dumbbell Training","dumbbell",2.9],["Bench Press","เบนช์เพรส Bench Press","dumbbell",1.8],["Leg Press","เลกเพรส Leg Press","dumbbell",2.7],["กระโดดเชือก","กระโดดเชือก Jump Rope","dumbbell",7.4],["กระโดดตบ","กระโดดตบ Jumping Jacks","dumbbell",4.8],["เต้นแอโรบิก","เต้นแอโรบิก Aerobic Dance","dance",4.8],["ยิมนาสติก","ยิมนาสติก Gymnastics","dumbbell",2.7],["มินิกอล์ฟ","มินิกอล์ฟ Mini Golf","ball",3.9],["โบว์ลิ่ง","โบว์ลิ่ง Bowling","ball",5.7]];
+const ACT_WORDS = {};
+for (const [n, words, icon, met] of SPORT_LIST) {
+  ACT_WORDS[n] = words;
+  if (!ACTS.some(([, , l]) => l.some(([x]) => x === n))) ACTS.find(([i]) => i === icon)[2].push([n, met]);
+}
 let actCat = 0, actPick = '';
 async function renderExercise() {
   const v = newView();
@@ -460,7 +467,7 @@ async function renderExercise() {
   on('[data-cat]', async (el) => { actCat = Number(el.dataset.cat); actPick = ''; await renderExercise(); if ($('#acats')) $('#acats').open = true; });
   $('#acq').oninput = (e) => {
     const t = e.target.value.trim().toLowerCase();
-    const hits = t ? ACTS.flatMap(([icon, , l], k) => l.filter(([n]) => n.toLowerCase().includes(t)).map(([n]) => ({ icon, k, n }))).slice(0, 25) : [];
+    const hits = t ? ACTS.flatMap(([icon, , l], k) => l.filter(([n]) => (n + ' ' + (ACT_WORDS[n] || '')).toLowerCase().includes(t)).map(([n]) => ({ icon, k, n }))).slice(0, 25) : [];
     $('#acres').innerHTML = hits.map((h, i) => `<button type="button" class="row" data-hit="${i}" style="gap:10px;justify-content:flex-start;text-align:left;border-radius:20px;padding:6px 12px">${pic(h.icon, 38)}<span class="grow">${esc(h.n)}</span></button>`).join('') || (t ? '<span class="mute center">ไม่เจอ ลองคำอื่น หรือเลือกตามหมวด</span>' : '');
     on('[data-hit]', async (el) => {
       const h = hits[el.dataset.hit];
