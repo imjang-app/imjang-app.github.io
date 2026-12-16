@@ -301,13 +301,16 @@ const fastBig = (p) => {
   return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 };
 // เรียกหลังบันทึกอาหาร ถ้าเป็นมื้อแรกของรอบ ให้เริ่มจับเวลา (พลาดได้ ไม่กระทบการบันทึกอาหาร)
-async function noteMeal(day, kcal) {
+async function noteMeal(day, kcal, time) {
   if (day !== today() || !(kcal > 0)) return;
   try {
     const f = await kvGet('if', { plan: 2, notify: false });
     const now = Date.now(), eat = (24 - FASTS[f.plan][1]) * 3600000;
     if (f.first && (now - f.first < eat || iso(new Date(f.first)) === today())) return;
-    await kvSet('if', { ...f, first: now });
+    // ถ้าระบุเวลาที่กินจริงไว้ (และไม่ใช่เวลาในอนาคต) เริ่มนับจากเวลานั้น
+    let first = now;
+    if (time) { const d = new Date(), [h, m] = time.split(':').map(Number); d.setHours(h, m, 0, 0); first = Math.min(now, d.getTime()); }
+    await kvSet('if', { ...f, first });
   } catch { /* เน็ตหลุด ตั้งเวลาเองได้ในหน้า IF */ }
 }
 

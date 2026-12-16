@@ -326,9 +326,9 @@ async function setTime(row, time) {
   await kvSet('logtimes:' + row.day.slice(0, 7), all);
 }
 // จำเวลาเฉพาะที่บันทึกของวันนี้ (ย้อนหลังไม่รู้เวลาจริง) พลาดได้ ไม่กระทบการบันทึกอาหาร
-async function noteTime(row) {
-  if (!row || row.day !== today()) return;
-  try { await setTime(row, new Date().toTimeString().slice(0, 5)); } catch { /* ใส่เวลาเองทีหลังได้ */ }
+async function noteTime(row, time) {
+  if (!row || !time) return;
+  try { await setTime(row, time); } catch { /* ใส่เวลาเองทีหลังได้ */ }
 }
 // แก้รายการที่บันทึกไปแล้ว: ชื่อ จำนวน แคล มื้อ เวลา
 async function renderEditLog(row) {
@@ -350,6 +350,7 @@ async function renderEditLog(row) {
   const form = $('#ef').elements;
   // ปรับจำนวนแล้วแคลเปลี่ยนตามสัดส่วน (ยังพิมพ์ทับเองได้)
   let perOne = row.kcal / oldQty;
+  form.time.oninput = () => { if (form.time.value) form.meal.value = String(mealAt(form.time.value)); };
   form.kcal.oninput = () => { perOne = Number(form.kcal.value) / qty; };
   const set = (next) => {
     qty = Math.round(next * 1000) / 1000;
@@ -418,8 +419,10 @@ function renderChosen(meal, food) {
     ${tops.length ? `<span class="mute">ท็อปปิ้ง (แตะซ้ำได้ 2)</span><div class="grid" style="--n:3">${tops.map((t, i) => `<button class="tile" data-t="${i}"></button>`).join('')}</div>` : ''}
     <span class="mute">กินไปเท่าไร</span>${portionButtons()}
     <div class="row"><span class="grow">หรือปรับเอง</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
+    ${whenFields(meal)}
     <button class="pri" id="save">บันทึก</button>`);
   newView();
+  bindWhen();
   const draw = () => {
     $('#k').textContent = num(total()) + ' kcal';
     $('#q').textContent = qty;
@@ -440,9 +443,10 @@ function renderChosen(meal, food) {
     $('#save').disabled = true;
     const extra = tops.map((t, i) => (count[i] ? `${t[0]}${count[i] > 1 ? '×' + count[i] : ''}` : '')).filter(Boolean);
     const name = (food.n + (extra.length ? ' + ' + extra.join(', ') : '') + (qty !== 1 ? ` (×${qty})` : '')).slice(0, 120);
-    const logged = await q(db.from('food_logs').insert({ day: S.day, meal, name, kcal: total() }).select().single());
-    await noteTime(logged);
-    await noteMeal(S.day, total());
+    const logged = await q(db.from('food_logs').insert({ day: S.day, meal: Number($('#meal').value), name, kcal: total() }).select().single());
+    const time = $('#time').value;
+    await noteTime(logged, time);
+    await noteMeal(S.day, total(), time);
     renderDiary();
   };
 }
@@ -463,7 +467,18 @@ function renderNewFood(name, done, back) {
 }
 
 /* ---------- คลังอาหาร ---------- */
-function mealNow() { const h = new Date().getHours(); return h < 11 ? 0 : h < 15 ? 1 : h < 21 ? 2 : 3; }
+// เวลา "HH:MM" อยู่มื้อไหน: เช้า 04–11, กลางวัน 11–15, เย็น 17–22, ที่เหลือเป็นของว่าง
+function mealAt(time) { const h = Number(time.slice(0, 2)); return h >= 4 && h < 11 ? 0 : h >= 11 && h < 15 ? 1 : h >= 17 && h < 22 ? 2 : 3; }
+const timeNow = () => new Date().toTimeString().slice(0, 5);
+function mealNow() { return mealAt(timeNow()); }
+// ช่องเวลา + มื้อ ตอนบันทึกอาหาร: ของวันนี้ใส่เวลาตอนนี้ให้ และเลือกมื้อตามเวลา (กดเปลี่ยนเองได้)
+function whenFields(meal) {
+  const time = S.day === today() ? timeNow() : '';
+  const pick = time ? mealAt(time) : meal;
+  return `<label>กินตอนกี่โมง<input id="time" type="time" value="${time}"></label>
+    <label>มื้อ<select id="meal">${MEALS.map((m, i) => `<option value="${i}" ${i === pick ? 'selected' : ''}>${m}</option>`).join('')}</select></label>`;
+}
+function bindWhen() { $('#time').oninput = () => { if ($('#time').value) $('#meal').value = String(mealAt($('#time').value)); }; }
 function renderLibrary() {
   const v = newView();
   page(`${header('คลังอาหาร', `${FOODS.length} เมนู · แคลเป็นค่าประมาณตัวอย่าง`)}

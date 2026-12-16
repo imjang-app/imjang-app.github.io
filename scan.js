@@ -310,7 +310,7 @@ function renderProduct(meal, p, back) {
     <div class="card" id="nut"></div>
     <span class="mute">กินไปเท่าไร</span>${portionButtons()}
     <div class="row"><span class="grow">${all > 1 ? `หรือนับเป็นครั้ง (ทั้งหมด ${num(all)} ครั้ง)` : 'หรือปรับเอง'}</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
-    <label>มื้อ<select id="meal">${MEALS.map((m, i) => `<option value="${i}" ${i === meal ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+    ${whenFields(meal)}
     <button class="pri" id="save">กินแล้ว บันทึกลงมื้อนี้</button>
     <button id="keep">ยังไม่ได้กิน เก็บเข้าคลังไว้ก่อน</button>
     ${canEdit ? '<button class="link" id="edit">แก้ค่า หรือใส่รูป</button>' : ''}`);
@@ -323,6 +323,7 @@ function renderProduct(meal, p, back) {
     $('#nut').innerHTML = rows.filter((r) => r[1] != null).map((r) => `<div class="between"><span>${r[0]}</span><b>${fmt(Number(r[1]))} ${r[2]}</b></div>`).join('');
   };
   draw();
+  bindWhen();
   $('#back').onclick = () => renderScan(meal, back);
   $('#m').onclick = () => { qty = Math.max(0.25, qty - (qty <= 1 ? 0.25 : 0.5)); draw(); };
   $('#p').onclick = () => { qty = Math.min(100, qty + (qty < 1 ? 0.25 : 0.5)); draw(); };
@@ -361,8 +362,8 @@ function renderProduct(meal, p, back) {
     try {
       await remember();
       const logged = await q(db.from('food_logs').insert({ day: S.day, meal: Number($('#meal').value), name: base + (qty !== 1 ? ` (×${qty})` : ''), kcal: Math.min(10000, Math.round(p.kcal * qty)) }).select().single());
-      await noteTime(logged);
-      await noteMeal(S.day, p.kcal);
+      await noteTime(logged, $('#time').value);
+      await noteMeal(S.day, p.kcal, $('#time').value);
       S.tab = 'diary';
       drawNav();
       renderDiary();
