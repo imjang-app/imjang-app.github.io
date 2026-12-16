@@ -546,7 +546,7 @@ function renderLibrary() {
     ${libSeg('library')}
     <input id="s" type="search" placeholder="ค้นหาเมนู เช่น กะเพรา" aria-label="ค้นหาเมนู">
     <div class="grid" style="--n:3;gap:6px"><button class="pri" id="scan" style="padding:6px 4px;font-size:14px">สแกนบาร์โค้ด</button><button class="pri" id="build" style="padding:6px 4px;font-size:14px">+ สร้างจากวัตถุดิบ</button><button class="pri" id="new" style="padding:6px 4px;font-size:14px">+ เมนูที่รู้แคล</button></div>
-    <div class="grid" style="--n:3;gap:6px">${['ทั้งหมด', ...CATS, 'ของฉัน'].map((c, i) => `<button data-c="${i - 1}" style="padding:0 4px;font-size:14px">${c}</button>`).join('')}</div>
+    <div id="cats" style="display:flex;gap:6px;overflow-x:auto;position:relative;padding:2px 0 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain">${['ทั้งหมด', ...CATS, 'ของฉัน'].map((c, i) => `<button data-c="${i - 1}" style="flex:0 0 auto;white-space:nowrap;padding:0 18px;font-size:14px">${c}</button>`).join('')}</div>
     <span class="mute">แตะเมนูเพื่อบันทึกลงวันนี้</span>
     <div class="grid" style="--n:3" id="grid"></div>`);
   const show = () => {
@@ -559,6 +559,9 @@ function renderLibrary() {
   };
   $('#s').oninput = show;
   on('[data-c]', (el) => { S.cat = Number(el.dataset.c); show(); });
+  // หมวดที่เลือกไว้อาจอยู่นอกจอ เลื่อนแถวให้เห็น
+  const chosen = $(`[data-c="${S.cat}"]`);
+  if (chosen) $('#cats').scrollLeft = chosen.offsetLeft - ($('#cats').clientWidth - chosen.offsetWidth) / 2;
   $('#new').onclick = () => renderNewFood('', () => renderLibrary(), renderLibrary);
   $('#scan').onclick = () => { S.day = today(); renderScan(mealNow(), () => go('library')); };
   $('#build').onclick = () => renderBuild('', () => renderLibrary(), renderLibrary);
