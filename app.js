@@ -314,13 +314,22 @@ async function renderDiary() {
     }).join('')}</div>
     <div class="between"><h2>ที่กินไป</h2><span class="acc">${num(sum(list))} / ${num(goal)}</span></div>
     <button class="pri" id="addfood">+ บันทึกอาหาร</button>
-    <div class="card">${sorted.map((x) => `<div class="row" style="font-size:14px">${logPic(x.name, 40)}<button class="plain row grow" data-edit="${x.id}" aria-label="แก้ ${esc(x.name)}" style="padding:0;min-width:0;text-align:left;font-size:14px;justify-content:flex-start;border-radius:0"><span class="grow" style="text-align:left">${esc(x.name)}${times[x.id] ? `<span class="tiny" style="display:block">${esc(times[x.id])} น.</span>` : ''}</span><span class="mute">${num(x.kcal)}</span><span class="acc" aria-hidden="true">›</span></button><button class="link" data-del="${x.id}" aria-label="ลบ ${esc(x.name)}">✕</button></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>`);
+    <div class="card">${sorted.map((x) => `<div class="row" style="font-size:14px">${logPic(x.name, 40)}<button class="plain row grow" data-edit="${x.id}" aria-label="แก้ ${esc(x.name)}" style="padding:0;min-width:0;text-align:left;font-size:14px;justify-content:flex-start;border-radius:0"><span class="grow" style="text-align:left">${esc(x.name)}${times[x.id] ? `<span class="tiny" style="display:block">${esc(times[x.id])} น.</span>` : ''}</span><span class="mute">${num(x.kcal)}</span><span class="acc" aria-hidden="true">›</span></button><button class="plain" data-del="${x.id}" aria-label="ลบ ${esc(x.name)}" style="width:44px;min-height:44px;padding:0;display:grid;place-items:center;color:var(--acc);flex-shrink:0">${TRASH}</button></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>`);
   on('[data-day]', (el) => { S.day = el.dataset.day; renderDiary(); });
   $('#prev').onclick = () => { S.day = addDays(day, -7); renderDiary(); };
   $('#next').onclick = () => { S.day = addDays(day, 7); renderDiary(); };
-  on('[data-del]', async (el) => { await q(db.from('food_logs').delete().eq('id', el.dataset.del)); renderDiary(); });
+  on('[data-del]', (el) => deleteLog(list.find((x) => String(x.id) === el.dataset.del)));
   $('#addfood').onclick = () => renderAdd(mealNow());
   on('[data-edit]', (el) => renderEditLog(list.find((x) => String(x.id) === el.dataset.edit)));
+}
+const TRASH = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-13M9 7V4h6v3"/></svg>';
+async function deleteLog(row) {
+  if (!confirm(`ลบ "${row.name}" (${num(row.kcal)} kcal) ออกจากบันทึกไหม`)) return;
+  try {
+    await q(db.from('food_logs').delete().eq('id', row.id));
+  } catch { return toast('ลบไม่สำเร็จ ลองใหม่อีกครั้ง'); }
+  toast('ลบแล้ว');
+  renderDiary();
 }
 // เวลาที่กินของแต่ละรายการ เก็บใน kv แยกรายเดือน { id: 'HH:MM' }
 const logTimes = (day) => kvGet('logtimes:' + day.slice(0, 7), {});
@@ -349,7 +358,8 @@ async function renderEditLog(row) {
       <label>แคลรวม (kcal)<input name="kcal" type="number" inputmode="numeric" min="0" max="10000" required value="${row.kcal}"></label>
       <input type="hidden" name="meal" value="${row.meal}">
       <label>กินตอนกี่โมง<input name="time" type="time" value="${oldTime}"></label>
-      <button class="pri">บันทึกการแก้ไข</button></form>`);
+      <button class="pri">บันทึกการแก้ไข</button>
+      <button type="button" id="rm" class="row" style="justify-content:center;gap:8px;color:var(--acc)">${TRASH}ลบรายการนี้</button></form>`);
   newView();
   const form = $('#ef').elements;
   // ปรับจำนวนแล้วแคลเปลี่ยนตามสัดส่วน (ยังพิมพ์ทับเองได้)
@@ -365,6 +375,7 @@ async function renderEditLog(row) {
   $('#m').onclick = () => set(Math.max(0.25, qty - (qty <= 1 ? 0.25 : 0.5)));
   $('#p').onclick = () => set(Math.min(100, qty + (qty < 1 ? 0.25 : 0.5)));
   $('#back').onclick = renderDiary;
+  $('#rm').onclick = () => deleteLog(row);
   $('#ef').onsubmit = async (e) => {
     e.preventDefault();
     const base = form.namedItem('name').value.replace(/×/g, 'x').trim();
