@@ -6,6 +6,9 @@ const P = { view: 'week', month: null, budget: '', avoid: '', paste: '', clean: 
 // เมนูในแอปที่นับว่าคลีน: ต้ม นึ่ง ย่าง น้ำมันน้อย ไม่ทอด ไม่หวาน
 const CLEAN = ['กะเพราคลีน', 'ก๋วยเตี๋ยวน้ำใสหมู', 'สุกี้น้ำ', 'ข้าวต้มปลา', 'แกงส้มผักรวม', 'แกงป่า', 'แกงเลียง', 'ต้มยำน้ำใส', 'ต้มจืดเต้าหู้หมูสับ', 'ซุปฟัก', 'ยำทูน่า', 'สลัดอกไก่', 'อกไก่ย่าง', 'ปลาเผา', 'ปลานึ่งมะนาว', 'ผัดผักรวม', 'ไข่ต้ม', 'ไข่ตุ๋น', 'กล้วยน้ำว้า', 'กล้วยหอม', 'แตงโม', 'ฝรั่ง', 'ส้ม', 'อะโวคาโด', 'น้ำเปล่า', 'กาแฟดำ', 'น้ำมะพร้าว', 'นมจืด'];
 const EMPTY_DAY = () => ['', '', '', ''];
+// เมนูที่ AI คิดเอง (ไม่อยู่ในคลัง) เก็บเป็น "ชื่อ|แคล"
+const freeOf = (s) => { const m = /^(.+)\|(\d{1,5})$/.exec(s || ''); return m ? { n: m[1], k: Number(m[2]) } : null; };
+const planName = (s) => freeOf(s)?.n || s;
 async function renderPlan(mode = 'browse', slot = 0) {
   const v = newView();
   const day = S.day;
@@ -17,7 +20,7 @@ async function renderPlan(mode = 'browse', slot = 0) {
   if (v !== S.view) return;
   const get = (d) => data[d.slice(0, 7)]?.[d] || EMPTY_DAY();
   const save = async (d, slots) => { const m = d.slice(0, 7); data[m][d] = slots; await kvSet('plan:' + m, data[m]); };
-  const kcal = (name) => allFoods().find((f) => f.n === name)?.k || 0;
+  const kcal = (name) => freeOf(name)?.k ?? (allFoods().find((f) => f.n === name)?.k || 0);
   const goal = target(S.body);
 
   if (mode === 'pick') {
@@ -42,10 +45,10 @@ async function renderPlan(mode = 'browse', slot = 0) {
   if (v !== S.view) return;
   const wasEaten = (name, i) => eaten.some((l) => l.name === name && Number(l.meal) === i);
   const logBtn = (name, i) => {
-    if (!past || !allFoods().some((f) => f.n === name)) return '';
-    return wasEaten(name, i)
+    if (!past || !(freeOf(name) || allFoods().some((f) => f.n === name))) return '';
+    return wasEaten(planName(name), i)
       ? '<span class="acc" style="flex:0 0 auto;font-size:13px;font-weight:700;padding:0 4px">✓ กินแล้ว</span>'
-      : `<button class="pri" data-eat="${i}" aria-label="บันทึกว่ากิน ${esc(name)}" style="flex:0 0 auto;width:auto;min-height:44px;padding:0 14px;font-size:14px">บันทึก</button>`;
+      : `<button class="pri" data-eat="${i}" aria-label="บันทึกว่ากิน ${esc(planName(name))}" style="flex:0 0 auto;width:auto;min-height:44px;padding:0 14px;font-size:14px">บันทึก</button>`;
   };
   const total = slots.reduce((a, n) => a + kcal(n), 0);
   const first = day.slice(0, 8) + '01';
@@ -58,7 +61,7 @@ async function renderPlan(mode = 'browse', slot = 0) {
     <div class="between"><button id="prev" aria-label="ก่อนหน้า">‹</button><span class="mute">${P.view === 'week' ? thDate(weekDays[0]) + ' – ' + thDate(weekDays[6]) : thDate(day, { month: 'long' })}</span><button id="next" aria-label="ถัดไป">›</button></div>
     <div class="cal">${WD.map((w) => `<span class="mute">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${days.map((d) => { const n = get(d).filter(Boolean).length; return `<button data-d="${d}" class="${d === day ? 'sel' : d === today() ? 'today' : ''}" style="${n && d !== day ? 'background:var(--soft)' : ''}">${at(d).getDate()}<span style="font-size:10px">${'•'.repeat(n) || '&nbsp;'}</span></button>`; }).join('')}</div>
     <div class="between"><h2>${thDate(day, { weekday: 'long', day: 'numeric', month: 'short' })}</h2><span class="acc">${num(total)} kcal</span></div>
-    ${slots.map((name, i) => `<div class="card row" style="flex-direction:row;padding:4px 10px"><button class="plain grow left" data-slot="${i}" style="min-height:54px">${name ? icon(foodByName(name), 46) : pic(MEALPIC[i], 46)}<span class="col grow" style="gap:0"><b style="font-size:14px">${name ? esc(name) : 'ใส่เมนู'}</b><span class="tiny">${MEALS[i]}${name ? ' · ' + num(kcal(name)) + ' kcal' : ''}</span></span></button>${name ? logBtn(name, i) + `<button class="link" data-rm="${i}" aria-label="เอาออก">✕</button>` : ''}</div>`).join('')}
+    ${slots.map((name, i) => `<div class="card row" style="flex-direction:row;padding:4px 10px"><button class="plain grow left" data-slot="${i}" style="min-height:54px">${name ? icon(foodByName(planName(name)), 46) : pic(MEALPIC[i], 46)}<span class="col grow" style="gap:0"><b style="font-size:14px">${name ? esc(planName(name)) : 'ใส่เมนู'}</b><span class="tiny">${MEALS[i]}${name ? ' · ' + num(kcal(name)) + ' kcal' : ''}</span></span></button>${name ? logBtn(name, i) + `<button class="link" data-rm="${i}" aria-label="เอาออก">✕</button>` : ''}</div>`).join('')}
     <div class="mute center">สัปดาห์นี้วางแผนแล้ว ${planned} / 7 วัน · รวม ${num(weekDays.reduce((a, d) => a + get(d).reduce((b, n) => b + kcal(n), 0), 0))} kcal</div>
     <button id="copy">คัดลอกไปวันถัดไป</button><button id="ai" class="pri">ให้ AI คิดเมนู</button>`);
   const move = (dir) => {
@@ -73,7 +76,7 @@ async function renderPlan(mode = 'browse', slot = 0) {
   on('[data-slot]', (el) => renderPlan('pick', Number(el.dataset.slot)));
   on('[data-rm]', async (el) => { const a = slots.slice(); a[el.dataset.rm] = ''; await save(day, a); renderPlan(); });
   on('[data-eat]', async (el) => {
-    const i = Number(el.dataset.eat), food = allFoods().find((f) => f.n === slots[i]);
+    const i = Number(el.dataset.eat), food = freeOf(slots[i]) ? { n: freeOf(slots[i]).n, k: freeOf(slots[i]).k } : allFoods().find((f) => f.n === slots[i]);
     el.disabled = true;
     try {
       const time = day === today() ? timeNow() : '';
@@ -93,29 +96,33 @@ async function renderPlan(mode = 'browse', slot = 0) {
 }
 // คำสั่งให้ผู้ใช้เอาไปถาม AI ของตัวเอง ไม่ส่งข้อมูลสุขภาพผ่านลิงก์
 function renderAi(day, goal, get, save) {
-  const prompt = () => {
-    const banned = P.avoid.split(/[\s,]+/).filter(Boolean);
-    const list = allFoods().filter((f) => (!P.clean || CLEAN.includes(f.n)) && !banned.some((w) => f.n.includes(w)));
-    return `ช่วยจัดเมนูอาหารไทย${P.clean ? 'แบบคลีน (ต้ม นึ่ง ย่าง น้ำมันน้อย ไม่ทอด ไม่หวาน)' : ''} 1 วัน รวมประมาณ ${goal} kcal${P.budget.trim() ? ' งบ ' + P.budget.trim() : ''}${P.avoid.trim() ? ' ห้ามใส่ ' + P.avoid.trim() : ''} เลือกจากรายการนี้เท่านั้น${P.clean ? ' (ในวงเล็บคือ kcal เลือกให้รวมใกล้เป้าที่สุด)' : ''}: ${list.map((f) => (P.clean ? `${f.n} (${f.k})` : f.n)).join(', ')}\nตอบ 4 บรรทัดเท่านั้น รูปแบบ\nเช้า: ชื่อเมนู\nกลางวัน: ชื่อเมนู\nเย็น: ชื่อเมนู\nว่าง: ชื่อเมนู`;
-  };
+  const prompt = () => `ช่วยคิดเมนูอาหาร 1 วัน แบบที่สั่งเดลิเวอรี่ได้ (Grab, LINE MAN, Foodpanda) หรือซื้อตามร้านทั่วไปในไทย คิดเมนูเองได้เลย ไม่ต้องจำกัดรายการ${P.clean ? ' เน้นแบบคลีน (ต้ม นึ่ง ย่าง น้ำมันน้อย ไม่ทอด ไม่หวาน)' : ''} รวมประมาณ ${goal} kcal${P.budget.trim() ? ' งบ ' + P.budget.trim() : ''}${P.avoid.trim() ? ' ห้ามใส่ ' + P.avoid.trim() : ''}\nตอบ 4 บรรทัดเท่านั้น ไม่ต้องอธิบาย รูปแบบ (ตัวเลขคือ kcal โดยประมาณของ 1 ที่)\nเช้า: ชื่อเมนู | 400\nกลางวัน: ชื่อเมนู | 600\nเย็น: ชื่อเมนู | 600\nว่าง: ชื่อเมนู | 150`;
   const step = (n, t) => `<div class="row"><span class="num">${n}</span><h2>${t}</h2></div>`;
   page(`${header('ให้ AI คิดเมนู', 'สำหรับ ' + thDate(day), null, false)}<button class="link" id="close">‹ แผนอาหาร</button>
     ${step(1, 'บอกเงื่อนไข')}<div class="seg"><button data-clean="">ทั่วไป</button><button data-clean="1">คลีน</button></div><input id="budget" placeholder="งบต่อวัน เช่น 200 บาท" aria-label="งบต่อวัน" value="${esc(P.budget)}"><input id="avoid" placeholder="ไม่กิน / แพ้ เช่น กุ้ง" aria-label="ไม่กินหรือแพ้" value="${esc(P.avoid)}">
     ${step(2, 'คัดลอกคำสั่ง')}<textarea id="prompt" readonly rows="5" aria-label="คำสั่งสำหรับ AI"></textarea><button class="pri" id="docopy">คัดลอก</button>
     ${step(3, 'เปิด AI แล้ววางคำสั่ง')}<div class="grid" style="--n:3">${[['ChatGPT', 'https://chatgpt.com/'], ['Gemini', 'https://gemini.google.com/'], ['Claude', 'https://claude.ai/new']].map(([t, u]) => `<a class="card center" href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`).join('')}</div>
-    ${step(4, 'วางคำตอบกลับมา')}<textarea id="paste" rows="4" placeholder="เช้า: ...&#10;กลางวัน: ..." aria-label="วางคำตอบจาก AI">${esc(P.paste)}</textarea><div id="picks" class="col"></div>
-    <span class="tiny">แอปตัดเฉพาะเมนูที่ชื่อมีคำที่คุณแพ้ ส่วนผสมข้างในอาจยังมี ตรวจเองก่อนกินทุกครั้ง</span>`);
+    ${step(4, 'วางคำตอบกลับมา')}<textarea id="paste" rows="4" placeholder="เช้า: ข้าวมันไก่ | 620&#10;กลางวัน: ..." aria-label="วางคำตอบจาก AI">${esc(P.paste)}</textarea><div id="picks" class="col"></div>
+    <span class="tiny">แคลที่ AI บอกเป็นค่าประมาณ ตรวจส่วนผสมและสิ่งที่แพ้เองก่อนสั่งทุกครั้ง</span>`);
   const draw = () => {
     $$('[data-clean]').forEach((b) => b.classList.toggle('on', !!b.dataset.clean === P.clean));
     $('#prompt').value = prompt();
     const picks = [];
     P.paste.split('\n').forEach((line) => {
-      const i = MEALS.findIndex((m) => line.includes(m + ':') || line.includes(m + ' :'));
-      const hit = allFoods().filter((f) => line.includes(f.n)).sort((a, b) => b.n.length - a.n.length)[0];
-      if (i >= 0 && hit && !picks.some((p) => p.i === i)) picks.push({ i, name: hit.n, k: hit.k });
+      const clean = line.replace(/[*#>`]/g, '');
+      const i = MEALS.findIndex((m) => clean.includes(m + ':') || clean.includes(m + ' :') || clean.includes(m + '：'));
+      if (i < 0 || picks.some((p) => p.i === i)) return;
+      const rest = clean.slice(clean.search(/[:：]/) + 1).trim();
+      const [namePart, ...kp] = rest.split('|');
+      const name = namePart.replace(/\(.*?kcal.*?\)/i, '').trim().slice(0, 40);
+      const kc = Number(((kp.join(' ') || rest).match(/(\d{2,5})\s*(?:kcal|แคล)?\s*\)?\s*$/i) || [])[1]);
+      const hit = allFoods().filter((f) => name.includes(f.n)).sort((x, y) => y.n.length - x.n.length)[0];
+      if (!name) return;
+      if (kc > 0 && kc <= 5000) picks.push({ i, name, k: kc, free: !(hit && hit.n === name) });
+      else if (hit) picks.push({ i, name: hit.n, k: hit.k, free: false });
     });
-    $('#picks').innerHTML = P.paste.trim() ? `<div class="card"><b>จับคู่ได้ ${picks.length} มื้อ</b>${picks.map((p) => `<div class="between"><span>${MEALS[p.i]} · ${esc(p.name)}</span><span class="acc">${num(p.k)}</span></div>`).join('')}</div>${picks.length ? '<button class="pri" id="apply">ใส่ลงแผน</button>' : ''}` : '';
-    if ($('#apply')) $('#apply').onclick = async () => { const a = get(day).slice(); picks.forEach((p) => { a[p.i] = p.name; }); await save(day, a); P.paste = ''; renderPlan(); };
+    $('#picks').innerHTML = P.paste.trim() ? `<div class="card"><b>อ่านได้ ${picks.length} มื้อ</b>${picks.map((p) => `<div class="between"><span>${MEALS[p.i]} · ${esc(p.name)}</span><span class="acc">${num(p.k)}</span></div>`).join('')}</div>${picks.length ? '<button class="pri" id="apply">ใส่ลงแผน</button>' : ''}` : '';
+    if ($('#apply')) $('#apply').onclick = async () => { const a = get(day).slice(); picks.forEach((p) => { a[p.i] = p.free ? p.name.replace(/\|/g, ' ') + '|' + p.k : p.name; }); await save(day, a); P.paste = ''; renderPlan(); };
   };
   ['budget', 'avoid', 'paste'].forEach((k) => { $('#' + k).oninput = (e) => { P[k] = e.target.value; draw(); }; });
   on('[data-clean]', (el) => { P.clean = !!el.dataset.clean; draw(); });
