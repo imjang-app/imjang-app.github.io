@@ -472,7 +472,10 @@ async function noteTime(row, time) {
 // แก้รายการที่บันทึกไปแล้ว: ชื่อ จำนวน แคล มื้อ เวลา
 async function renderEditLog(row) {
   const loading = newView();
-  const [times, savedPF] = await Promise.all([logTimes(row.day), kvGet('logpf:' + row.day.slice(0, 7), {}).catch(() => ({}))]);
+  const [times, savedPF, dayRows] = await Promise.all([logTimes(row.day), kvGet('logpf:' + row.day.slice(0, 7), {}).catch(() => ({})), q(db.from('food_logs').select().eq('day', row.day)).catch(() => [])]);
+  const others = (dayRows || []).filter((x) => x.id !== row.id).reduce((a, x) => a + x.kcal, 0);
+  let goal = 0;
+  try { goal = target(S.body) || 0; } catch { goal = 0; }
   const oldTime = times[row.id] || '';
   if (loading !== S.view) return;
   const macro = macrosOfLog(row, savedPF), nutri = nutrientsOf(row.name) || [];
@@ -481,11 +484,15 @@ async function renderEditLog(row) {
   let qty = oldQty;
   const serv = servOf(oldBase);
   page(`<button class="link" id="back">‹ ไดอารี่</button><h1>แก้รายการ</h1>
+    <div class="card center" id="hero" style="gap:8px"></div>
     <form class="card" id="ef">
       <label>ชื่อ<input name="name" required maxlength="105" value="${esc(oldBase)}"></label>
+      <div class="grid" style="--n:5;gap:6px">${[0.5, 1, 1.5, 2, 3].map((v) => `<button type="button" data-qp="${v}" style="padding:0 4px">${v === 0.5 ? '½' : v === 1.5 ? '1½' : v}</button>`).join('')}</div>
       <div class="row"><span class="grow">จำนวน (จาน/ชิ้น/ขวด)</span><button type="button" id="m" aria-label="ลดจำนวน">−</button><input id="q" type="number" step="any" min="0.01" max="100" inputmode="decimal" style="width:84px;text-align:center;font-weight:700" aria-label="จำนวน"><button type="button" id="p" aria-label="เพิ่มจำนวน">+</button></div>
       ${serv ? `<label>หรือกี่${serv[1]} (ฉลาก ${num(serv[0])} ${serv[1]})<input id="gr" type="number" step="any" min="0" inputmode="decimal"></label>` : ''}
       <label>แคลรวม (kcal)<input name="kcal" type="number" inputmode="numeric" min="0" max="10000" required value="${row.kcal}"></label>
+      <span class="mute">กินมื้อไหน</span>
+      <div class="grid" style="--n:4;gap:6px">${MEALS.map((t, i) => `<button type="button" data-meal="${i}" style="padding:0 4px">${t}</button>`).join('')}</div>
       <input type="hidden" name="meal" value="${row.meal}">
       <label>กินตอนกี่โมง<input name="time" type="time" value="${oldTime}"></label>
       <button class="pri">บันทึกการแก้ไข</button>
@@ -500,20 +507,36 @@ async function renderEditLog(row) {
   };
   newView();
   const form = $('#ef').elements;
+  const drawHero = () => {
+    const kc = Math.round(Number(form.kcal.value) || 0), r = qty / oldQty;
+    const pf = (x) => (x == null || Number.isNaN(x) ? '—' : num(Math.round(x * r)));
+    const total = others + kc, pct = goal ? Math.min(100, Math.round((total / goal) * 100)) : 0;
+    const walk = Math.round(kc / 4);
+    $('#hero').innerHTML = `<div class="row" style="gap:14px;justify-content:center">${logPic(row.name, 84)}<div class="col" style="gap:0;align-items:flex-start"><span class="big pop" style="font-size:40px;line-height:1.1">${num(kc)}</span><span class="mute">kcal · ${esc(oldBase)}</span></div></div>
+      ${macro ? `<div class="row" style="gap:6px;justify-content:center;flex-wrap:wrap"><span class="chip">🥩 ${pf(macro?.p)} ก.</span><span class="chip">🍞 ${pf(macro?.c)} ก.</span><span class="chip">🧀 ${pf(macro?.f)} ก.</span></div>` : ''}
+      ${goal ? `<div class="col" style="gap:4px;width:100%;align-items:center"><div class="bar" style="width:100%"><i style="width:${pct}%;background:${total > goal ? 'var(--acc)' : '#3E8E6A'}"></i></div><span class="tiny">วันนี้รวม ${num(total)} / ${num(goal)} kcal (${pct}%)</span></div>` : ''}
+      <span class="tiny">เท่ากับเดินเร็วประมาณ ${num(walk)} นาที</span>`;
+    $$('[data-qp]').forEach((b) => b.classList.toggle('on', Math.abs(Number(b.dataset.qp) - qty) < 0.001));
+    $$('[data-meal]').forEach((b) => b.classList.toggle('on', Number(b.dataset.meal) === Number(form.meal.value)));
+  };
   // ปรับจำนวนแล้วแคลเปลี่ยนตามสัดส่วน (ยังพิมพ์ทับเองได้)
   let perOne = row.kcal / oldQty;
-  form.time.oninput = () => { if (form.time.value) form.meal.value = String(mealAt(form.time.value)); };
-  form.kcal.oninput = () => { perOne = Number(form.kcal.value) / qty; drawNutri(); };
+  form.time.oninput = () => { if (form.time.value) form.meal.value = String(mealAt(form.time.value)); drawHero(); };
+  form.kcal.oninput = () => { perOne = Number(form.kcal.value) / qty; drawNutri(); drawHero(); };
   const set = (next) => {
     qty = Math.round(next * 1000) / 1000;
     if (document.activeElement !== $('#q')) $('#q').value = qty;
     if (serv && document.activeElement !== $('#gr')) $('#gr').value = Math.round(qty * serv[0] * 10) / 10;
     form.kcal.value = Math.min(10000, Math.round(perOne * qty));
     drawNutri();
+    drawHero();
   };
   $('#q').value = qty;
   if (serv) $('#gr').value = Math.round(qty * serv[0] * 10) / 10;
   drawNutri();
+  drawHero();
+  on('[data-qp]', (el) => set(Number(el.dataset.qp)));
+  on('[data-meal]', (el) => { form.meal.value = el.dataset.meal; drawHero(); });
   $('#q').oninput = () => { const v = Number($('#q').value); if (v > 0 && v <= 100) set(v); };
   if (serv) $('#gr').oninput = () => { const v = Number($('#gr').value) / serv[0]; if (v > 0 && v <= 100) set(v); };
   $('#m').onclick = () => set(Math.max(0.25, qty - (qty <= 1 ? 0.25 : 0.5)));
