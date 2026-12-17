@@ -953,12 +953,13 @@ function go(tab) {
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-back]'); if (b) go(b.dataset.back); });
 async function start(user, skipIntro = false) {
   S.user = user;
-  S.me = await q(db.from('profiles').select('*').eq('id', user.id).single());
-  await q(db.from('profiles').update({ last_seen: today() }).eq('id', user.id));
-  [S.hidden, S.myNU, S.myServ] = await Promise.all([kvGet('hidden', []), kvGet('mynu', {}), kvGet('myserv', {})]);
-  const [body, own, extra, look, diet, myPF] = await Promise.all([q(mine('body')), q(mine('foods').order('id')), kvGet('extra', {}), kvGet('look', null), kvGet('diet', { lift: false }), kvGet('myfoods', {})]);
+  // ถามฐานข้อมูลรอบเดียว (เดิมต่อกันหลายรอบ ทำให้เปิดแอปช้า)
+  q(db.from('profiles').update({ last_seen: today() }).eq('id', user.id)).catch(() => {});
+  const [me, hidden, myNU, myServ, body, own, extra, look, diet, myPF, added, seenIntro] = await Promise.all([q(db.from('profiles').select('*').eq('id', user.id).single()), kvGet('hidden', []), kvGet('mynu', {}), kvGet('myserv', {}), q(mine('body')), q(mine('foods').order('id')), kvGet('extra', {}), kvGet('look', null), kvGet('diet', { lift: false }), kvGet('myfoods', {}), kvGet('added', {}), skipIntro ? true : kvGet('intro', false)]);
+  S.me = me;
+  [S.hidden, S.myNU, S.myServ] = [hidden, myNU, myServ];
   S.myPF = myPF;
-  S.added = await kvGet('added', {});
+  S.added = added;
   loadShared();
   S.pics = {};
   S.diet = diet;
@@ -968,7 +969,7 @@ async function start(user, skipIntro = false) {
   S.extra = extra;
   S.look = look;
   $('#nav').hidden = true;
-  if (!skipIntro && !(await kvGet('intro', false))) return renderIntro(async () => { await kvSet('intro', true); await start(user, true); });
+  if (!skipIntro && !seenIntro) return renderIntro(async () => { await kvSet('intro', true); await start(user, true); });
   if (!S.body) return renderOnboarding();
   if (!S.look) return renderCreator(() => go('home'));
   go('home');
