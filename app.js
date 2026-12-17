@@ -479,10 +479,12 @@ async function renderEditLog(row) {
   const m = row.name.match(/^(.*?)(?: \(×([\d.]+)\))?$/);
   const oldBase = m[1], oldQty = Number(m[2]) || 1;
   let qty = oldQty;
+  const serv = servOf(oldBase);
   page(`<button class="link" id="back">‹ ไดอารี่</button><h1>แก้รายการ</h1>
     <form class="card" id="ef">
       <label>ชื่อ<input name="name" required maxlength="105" value="${esc(oldBase)}"></label>
-      <div class="row"><span class="grow">จำนวน</span><button type="button" id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button type="button" id="p" aria-label="เพิ่มจำนวน">+</button></div>
+      <div class="row"><span class="grow">จำนวน (จาน/ชิ้น/ขวด)</span><button type="button" id="m" aria-label="ลดจำนวน">−</button><input id="q" type="number" step="any" min="0.01" max="100" inputmode="decimal" style="width:84px;text-align:center;font-weight:700" aria-label="จำนวน"><button type="button" id="p" aria-label="เพิ่มจำนวน">+</button></div>
+      ${serv ? `<label>หรือกี่${serv[1]} (ฉลาก ${num(serv[0])} ${serv[1]})<input id="gr" type="number" step="any" min="0" inputmode="decimal"></label>` : ''}
       <label>แคลรวม (kcal)<input name="kcal" type="number" inputmode="numeric" min="0" max="10000" required value="${row.kcal}"></label>
       <input type="hidden" name="meal" value="${row.meal}">
       <label>กินตอนกี่โมง<input name="time" type="time" value="${oldTime}"></label>
@@ -504,12 +506,16 @@ async function renderEditLog(row) {
   form.kcal.oninput = () => { perOne = Number(form.kcal.value) / qty; drawNutri(); };
   const set = (next) => {
     qty = Math.round(next * 1000) / 1000;
-    $('#q').textContent = qty;
+    if (document.activeElement !== $('#q')) $('#q').value = qty;
+    if (serv && document.activeElement !== $('#gr')) $('#gr').value = Math.round(qty * serv[0] * 10) / 10;
     form.kcal.value = Math.min(10000, Math.round(perOne * qty));
     drawNutri();
   };
-  $('#q').textContent = qty;
+  $('#q').value = qty;
+  if (serv) $('#gr').value = Math.round(qty * serv[0] * 10) / 10;
   drawNutri();
+  $('#q').oninput = () => { const v = Number($('#q').value); if (v > 0 && v <= 100) set(v); };
+  if (serv) $('#gr').oninput = () => { const v = Number($('#gr').value) / serv[0]; if (v > 0 && v <= 100) set(v); };
   $('#m').onclick = () => set(Math.max(0.25, qty - (qty <= 1 ? 0.25 : 0.5)));
   $('#p').onclick = () => set(Math.min(100, qty + (qty < 1 ? 0.25 : 0.5)));
   $('#back').onclick = renderDiary;
