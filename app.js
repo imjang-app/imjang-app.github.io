@@ -945,7 +945,9 @@ function renderMe() {
 }
 
 // เติมไฟ: เข้ามาบันทึกอาหารติดกันทุกวัน ไฟยิ่งลุก · วันนี้ยังไม่จดไม่เป็นไร ไฟดับเมื่อขาดทั้งวัน
-const FIRE_STEPS = [[0, 'ยังไม่มีไฟ', 'จดมื้อแรกเพื่อจุดไฟ'], [1, 'ไฟเริ่มติด', 'จดต่อเนื่องถึง 3 วัน ไฟจะลุกขึ้น'], [3, 'ไฟกำลังลุก', 'ถึง 7 วัน ไฟจะลุกแรง'], [7, 'ไฟลุกแรง', 'ถึง 14 วัน ไฟจะโชน'], [14, 'ไฟโชน', 'ถึง 30 วัน เป็นไฟไม่มีวันดับ'], [30, 'ไฟไม่มีวันดับ', 'ไฟสูงสุดแล้ว รักษาไว้นะ']];
+const FIRE_STEPS = [[0, 'ยังไม่มีไฟ', 'จดมื้อแรกเพื่อจุดไฟ'], [1, 'ไฟเริ่มติด', 'จดต่อเนื่องถึง 3 วัน ไฟจะลุกขึ้น'], [3, 'ไฟกำลังลุก', 'ถึง 7 วัน ไฟจะลุกแรง'], [7, 'ไฟลุกแรง', 'ถึง 14 วัน ไฟจะโชน'], [14, 'ไฟโชน', 'ถึง 30 วัน ไฟจะเป็นสีเหลือง'], [30, 'ไฟสีเหลือง', 'ถึง 60 วัน ไฟจะเป็นสีเขียว'], [60, 'ไฟสีเขียว', 'ถึง 90 วัน ไฟจะเป็นสีฟ้า'], [90, 'ไฟสีฟ้า', 'ถึง 120 วัน ไฟจะเป็นสีม่วง'], [120, 'ไฟสีม่วง', 'ถึง 300 วัน ไฟจะเป็นสายรุ้ง'], [300, 'ไฟสายรุ้ง', 'ไฟสูงสุดแล้ว รักษาไว้นะ']];
+// สีไฟต่อระดับ: [หมุนสี (องศา), แถบ] · 30 เหลือง 60 เขียว 90 ฟ้า 120 ม่วง 300 สายรุ้ง (หมุนสีวนเอง)
+const FIRE_HUE = { 5: [32, 'linear-gradient(90deg,#FFD23F,#F6A623)'], 6: [105, 'linear-gradient(90deg,#8BD450,#2E9E4F)'], 7: [200, 'linear-gradient(90deg,#4FC3F7,#2B6FD6)'], 8: [265, 'linear-gradient(90deg,#B07CF0,#7A3FC8)'], 9: [0, 'linear-gradient(90deg,#FF4D4D,#FFD23F,#4CD964,#3FA7FF,#B07CF0)'] };
 async function drawFire() {
   const box = $('#fire');
   if (!box) return;
@@ -961,13 +963,13 @@ async function drawFire() {
   while (days.has(d)) { streak++; d = addDays(d, -1); }
   const best = longest(days), bestW = longest(wdays);
   const lv = FIRE_STEPS.reduce((a, x, i) => (streak >= x[0] ? i : a), 0), step = FIRE_STEPS[lv], next = FIRE_STEPS[lv + 1];
-  const frac = next ? (streak - step[0]) / (next[0] - step[0]) : 1;
+  const frac = next ? (streak - step[0]) / (next[0] - step[0]) : 1, hue = FIRE_HUE[lv];
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday(t), i));
   const sub = !streak ? step[2] : doneToday ? `วันนี้เติมไฟแล้ว · ${step[2]}` : 'วันนี้ยังไม่ได้เติมไฟ จดมื้อเดียวก็พอ ไม่งั้นไฟจะดับ';
   const ring = (x, i) => { const on = days.has(x), now = x === t; return `<div class="col center" style="gap:4px;flex:1;min-width:0"><span aria-label="${x}: ${on ? 'จดแล้ว' : 'ยังไม่จด'}" style="width:40px;height:40px;border-radius:50%;box-sizing:border-box;border:5px solid ${on ? '#E8833A' : 'var(--line)'};background:${on ? '#FFF1E4' : 'transparent'};display:flex;align-items:center;justify-content:center;font-size:${on ? 17 : 13}px;font-weight:600;color:${now ? '#D6313D' : 'var(--mute)'}">${on ? '🔥' : WD[i]}</span><span class="tiny" style="${now ? 'color:#D6313D;font-weight:700' : ''}">${at(x).getDate()}</span></div>`; };
   box.innerHTML = `<h2 style="margin:0 0 8px">สถิติบันทึกต่อเนื่อง</h2>
-    <div class="row" style="gap:10px;align-items:flex-end"><span class="${streak ? 'flame' : ''}" style="font-size:44px;line-height:1;${streak ? '' : 'filter:grayscale(1);opacity:.45'}" aria-hidden="true">🔥</span><b style="font-size:40px;line-height:1">${num(streak)}</b><span style="padding-bottom:4px">วัน</span><span class="tiny grow" style="text-align:right;padding-bottom:6px">${step[1]}</span></div>
-    <div class="bar" style="width:100%;height:8px;margin:8px 0 4px"><i style="width:${Math.max(4, Math.round(frac * 100))}%;background:linear-gradient(90deg,#F6A623,#D6313D)"></i></div>
+    <div class="row" style="gap:10px;align-items:flex-end"><span class="${streak ? 'flame' : ''}${lv === 9 ? ' rainbow' : ''}" style="font-size:44px;line-height:1;${!streak ? 'filter:grayscale(1);opacity:.45' : hue && lv !== 9 ? `filter:hue-rotate(${hue[0]}deg) saturate(1.2)` : ''}" aria-hidden="true">🔥</span><b style="font-size:40px;line-height:1">${num(streak)}</b><span style="padding-bottom:4px">วัน</span><span class="tiny grow" style="text-align:right;padding-bottom:6px">${step[1]}</span></div>
+    <div class="bar" style="width:100%;height:8px;margin:8px 0 4px"><i style="width:${Math.max(4, Math.round(frac * 100))}%;background:${hue ? hue[1] : 'linear-gradient(90deg,#F6A623,#D6313D)'}"></i></div>
     <span class="tiny">${sub}</span>
     <div class="grid" style="--n:2;margin:12px 0 8px"><div class="col center" style="gap:0"><b style="font-size:20px">${num(best)} วัน</b><span class="tiny">บันทึกอาหารนานที่สุด</span></div><div class="col center" style="gap:0"><b style="font-size:20px">${num(bestW)} วัน</b><span class="tiny">บันทึกน้ำหนักนานที่สุด</span></div></div>
     <div class="row" style="gap:2px;border-top:1.5px solid var(--line);padding-top:10px">${week.map(ring).join('')}</div>`;
