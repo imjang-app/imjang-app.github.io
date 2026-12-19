@@ -491,12 +491,65 @@ async function askAi(text, meal, back) {
     if (view !== S.view || !$('#aimsg')) return;
     $('#aimsg').textContent = why;
     $('#app h2').textContent = 'ยังตอบไม่ได้';
+    $('#aimsg').insertAdjacentHTML('afterend', '<button class="pri" id="own" style="margin-top:10px">ถาม AI ของฉันเอง (คัดลอกคำสั่ง)</button>');
+    $('#own').onclick = () => renderAiOwn(text, meal, back);
   }
+}
+// ทางสำรองตอนโควตา AI ฟรีเต็ม: คัดลอกคำสั่งไปถาม ChatGPT/Gemini/Claude ของตัวเอง แล้ววางคำตอบกลับ
+function renderAiOwn(text, meal, back) {
+  const ask = `ช่วยประมาณคุณค่าทางโภชนาการของ "${text}" แบบที่คนไทยกินทั่วไป ต่อ 1 หน่วยบริโภค ตอบเป็นบรรทัดตามนี้เท่านั้น ไม่ต้องอธิบาย ใส่เฉพาะตัวเลข ถ้าไม่รู้ให้เว้นว่าง
+ขนาด: ตัวเลข หน่วย (หน่วยคือ กรัม หรือ มล. หรือหน่วยนับ เช่น ปีก ชิ้น ถ้วย)
+แคล:
+โปรตีน:
+คาร์บ:
+ไขมัน:
+น้ำตาล:
+โซเดียม:
+คอเลสเตอรอล:
+ใยอาหาร: `;
+  const step = (n, t) => `<div class="row"><span class="num">${n}</span><h2>${t}</h2></div>`;
+  page(`<button class="link" id="back">‹ กลับ</button><h1>ถาม AI ของฉันเอง</h1>
+    <span class="mute">ใช้เมื่อโควตา AI ฟรีของแอปเต็ม ไม่เสียอะไรเพิ่ม</span>
+    ${step(1, 'คัดลอกคำสั่ง')}<textarea id="ask" readonly rows="6" aria-label="คำสั่งสำหรับ AI">${esc(ask)}</textarea><button class="pri" id="docopy">คัดลอก</button>
+    ${step(2, 'เปิด AI แล้ววางคำสั่ง')}<div class="grid" style="--n:3">${[['ChatGPT', 'https://chatgpt.com/'], ['Gemini', 'https://gemini.google.com/'], ['Claude', 'https://claude.ai/new']].map(([t, u]) => `<a class="card center" href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`).join('')}</div>
+    ${step(3, 'วางคำตอบกลับมา')}<textarea id="reply" rows="6" placeholder="ขนาด: 1 ปีก&#10;แคล: 210&#10;โปรตีน: 14 ..." aria-label="วางคำตอบจาก AI"></textarea><div id="got" class="col"></div>`);
+  newView();
+  $('#back').onclick = back;
+  $('#docopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(ask); toast('คัดลอกแล้ว'); } catch { $('#ask').select(); toast('กดคัดลอกจากกล่องข้อความเอง'); }
+  };
+  const KEYS = [['kcal', /แคล|kcal|พลังงาน/i], ['protein', /โปรตีน/], ['carb', /คาร์บ/], ['fat', /ไขมัน/], ['sugar', /น้ำตาล/], ['sodium', /โซเดียม/], ['chol', /คอเลสเตอรอล/], ['fiber', /ใยอาหาร|ไฟเบอร์/]];
+  const parse = (t) => {
+    const out = {};
+    t.split('\n').forEach((raw) => {
+      const line = raw.replace(/[*#>`|]/g, '').trim(), at = line.search(/[:：]/);
+      if (at < 0) return;
+      const key = line.slice(0, at), val = line.slice(at + 1).trim();
+      if (/ขนาด|หน่วยบริโภค/.test(key)) {
+        const m = /^([\d.]+)\s*(.*)$/.exec(val);
+        if (m && Number(m[1]) > 0) {
+          const u = m[2].replace(/\(.*$/, '').replace(/[^\u0E00-\u0E7Fa-zA-Z0-9 .]/g, '').trim();
+          out.size = Number(m[1]);
+          out.unit = /^(g|gram|กรัม|ก\.?)$/i.test(u) || !u ? 'g' : /^(ml|มล\.?|มิลลิลิตร)$/i.test(u) ? 'ml' : u.slice(0, 12);
+        }
+        return;
+      }
+      const hit = KEYS.find(([, re]) => re.test(key));
+      const n = Number((/[\d.]+/.exec(val.replace(/,/g, '')) || [])[0]);
+      if (hit && Number.isFinite(n) && !(hit[0] in out)) out[hit[0]] = n;
+    });
+    return out;
+  };
+  $('#reply').oninput = () => {
+    const d = parse($('#reply').value);
+    $('#got').innerHTML = d.kcal != null ? `<div class="card"><b>อ่านได้</b><div class="between"><span>${esc(text)}</span><span class="acc">${num(d.kcal)} kcal${d.size ? ' ต่อ ' + num(d.size) + ' ' + (d.unit === 'g' ? 'กรัม' : d.unit === 'ml' ? 'มล.' : esc(d.unit)) : ''}</span></div></div><button class="pri" id="usei">เปิดฟอร์มให้ตรวจก่อนบันทึก</button>` : ($('#reply').value.trim() ? '<span class="mute">ยังอ่านแคลไม่เจอ ต้องมีบรรทัด “แคล: ตัวเลข”</span>' : '');
+    if ($('#usei')) $('#usei').onclick = () => renderLabelFood(meal, () => renderAiOwn(text, meal, back), { ...d, name: text, own: true });
+  };
 }
 function renderLabelFood(meal, back, ai = null) {
   const field = (k, label, required) => `<label>${label}<input name="${k}" type="number" step="any" min="0" max="${k === 'kcal' ? 5000 : 100000}" inputmode="decimal" ${required ? 'required' : ''}></label>`;
   page(`<button class="link" id="back">‹ กลับ</button><h1>${ai ? '✨ AI ประมาณให้' : 'ถ่ายฉลากโภชนาการ'}</h1>
-    ${ai ? '<span class="mute center">ตัวเลขนี้ AI เดา อาจผิดได้ แก้ได้ก่อนกดบันทึก</span>' : labelPicker()}
+    ${ai ? `<span class="mute center">${ai.own ? 'ตัวเลขนี้มาจากคำตอบ AI ที่คุณวาง' : 'ตัวเลขนี้ AI เดา'} อาจผิดได้ แก้ได้ก่อนกดบันทึก</span>` : labelPicker()}
     <form class="card" id="of"><label>ชื่อสินค้า<input name="name" required maxlength="80" placeholder="เช่น หมูกระจก"></label>
       <div class="grid" style="--n:2"><label>1 หน่วยบริโภค เท่ากับ<input name="size" type="number" step="any" min="0" max="5000" inputmode="decimal" placeholder="เช่น 10"></label><label>หน่วย<select name="unit">${SERV_UNITS.map((u) => `<option>${u}</option>`).join('')}<option value="__other">อื่น ๆ (พิมพ์เอง)</option></select></label></div>
       <input name="unitx" maxlength="12" placeholder="พิมพ์หน่วยเอง เช่น ซี่ ชุด" hidden aria-label="หน่วยที่พิมพ์เอง">
@@ -523,8 +576,10 @@ function renderLabelFood(meal, back, ai = null) {
       else if (Number.isFinite(v) && v >= 0) form.elements.namedItem(k).value = Math.round(v * 10) / 10;
     });
     if (ai.size > 0) {
-      form.elements.namedItem('size').value = Math.round(ai.size);
-      form.elements.namedItem('unit').value = ai.unit === 'ml' ? 'มล.' : 'กรัม';
+      form.elements.namedItem('size').value = Math.round(ai.size * 10) / 10;
+      const u = ai.unit === 'ml' ? 'มล.' : ai.unit === 'g' || !ai.unit ? 'กรัม' : ai.unit;
+      if (SERV_UNITS.includes(u)) form.elements.namedItem('unit').value = u;
+      else { form.elements.namedItem('unit').value = '__other'; form.elements.namedItem('unitx').value = u; }
     }
   }
   hint();

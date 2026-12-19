@@ -619,6 +619,7 @@ function renderAdd(meal) {
     <button id="ocrgo">ไม่มีบาร์โค้ด? ถ่ายฉลากโภชนาการ</button>
     <button id="build">+ สร้างเมนูเอง (ใส่วัตถุดิบ คิดแคลให้)</button>
     <button id="aigo" style="background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700">✨ ถาม AI ว่ากี่แคล</button>
+    <button class="link" id="aiown">โควตา AI เต็ม? ถาม AI ของฉันเอง (คัดลอกคำสั่ง)</button>
     <div id="res"></div>`);
   newView();
   $('#back').onclick = renderDiary;
@@ -627,6 +628,12 @@ function renderAdd(meal) {
     if (text) return askAi(text, meal, () => renderAdd(meal));
     $('#s').focus();
     toast('พิมพ์ชื่ออาหารก่อน แล้วกดถาม AI');
+  };
+  $('#aiown').onclick = () => {
+    const text = $('#s').value.trim();
+    if (text) return renderAiOwn(text, meal, () => renderAdd(meal));
+    $('#s').focus();
+    toast('พิมพ์ชื่ออาหารก่อน');
   };
   $('#scan').onclick = () => renderScan(meal, () => renderAdd(meal));
   $('#ocrgo').onclick = () => renderLabelFood(meal, () => renderAdd(meal));
@@ -787,6 +794,7 @@ function renderLibrary() {
     <input id="s" type="search" placeholder="ค้นหาเมนู เช่น กะเพรา" aria-label="ค้นหาเมนู">
     <div class="grid" style="--n:2;gap:6px"><button class="pri" id="scan" style="padding:6px 4px;font-size:14px">สแกนบาร์โค้ด</button><button class="pri" id="ocrgo" style="padding:6px 4px;font-size:14px">ถ่ายฉลาก</button><button class="pri" id="build" style="padding:6px 4px;font-size:14px">+ สร้างจากวัตถุดิบ</button><button class="pri" id="new" style="padding:6px 4px;font-size:14px">+ เมนูที่รู้แคล</button></div>
     <button id="aigo" style="background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700">✨ ถาม AI ว่ากี่แคล</button>
+    <button class="link" id="aiown">โควตา AI เต็ม? ถาม AI ของฉันเอง (คัดลอกคำสั่ง)</button>
     <div id="cats" style="display:flex;gap:6px;overflow-x:auto;position:relative;padding:2px 0 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain">${['ทั้งหมด', ...CATS, 'ของฉัน'].map((c, i) => `<button data-c="${i - 1}" style="flex:0 0 auto;white-space:nowrap;padding:0 18px;font-size:14px">${c}</button>`).join('')}</div>
     <span class="mute">แตะเมนูเพื่อบันทึกลงวันนี้</span>
     <div class="grid" style="--n:3" id="grid"></div>`);
@@ -806,6 +814,12 @@ function renderLibrary() {
   // หมวดที่เลือกไว้อาจอยู่นอกจอ เลื่อนแถวให้เห็น
   const chosen = $(`[data-c="${S.cat}"]`);
   if (chosen) $('#cats').scrollLeft = chosen.offsetLeft - ($('#cats').clientWidth - chosen.offsetWidth) / 2;
+  $('#aiown').onclick = () => {
+    const text = $('#s').value.trim();
+    if (text) { S.day = today(); return renderAiOwn(text, mealNow(), () => go('library')); }
+    $('#s').focus();
+    toast('พิมพ์ชื่ออาหารก่อน');
+  };
   if ($('#aigo')) $('#aigo').onclick = () => {
     const text = $('#s').value.trim();
     if (text) { S.day = today(); return askAi(text, mealNow(), () => go('library')); }
