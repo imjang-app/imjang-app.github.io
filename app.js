@@ -591,11 +591,11 @@ function foodRows(list) {
         <span style="min-width:0;display:flex;flex-direction:column;gap:2px"><b style="overflow-wrap:anywhere">${esc(f.n)}</b>
           <span class="mute" style="font-size:13px;font-weight:300">${num(f.k)} แคลอรี · ${per}</span>
           ${m ? `<span style="font-size:13px;display:flex;gap:12px;flex-wrap:wrap"><span aria-label="คาร์บ">🍞 ${g(m.c)} ก.</span><span aria-label="โปรตีน">🥩 ${g(m.p)} ก.</span><span aria-label="ไขมัน">🧀 ${g(m.f)} ก.</span></span>` : ''}</span></button>
-      <button type="button" data-quick="${i}" aria-label="บันทึก ${esc(f.n)} 1 ที่" style="flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;border:2.5px solid var(--acc);background:var(--card);color:var(--acc);font-size:26px;line-height:1;display:flex;align-items:center;justify-content:center">+</button></div>`;
+      <button type="button" data-quick="${i}" aria-label="เลือกปริมาณ ${esc(f.n)} ก่อนบันทึก" style="flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;border:2.5px solid var(--acc);background:var(--card);color:var(--acc);font-size:26px;line-height:1;display:flex;align-items:center;justify-content:center">+</button></div>`;
   }).join('');
 }
 const aiButton = (text) => `<button type="button" id="ai" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;height:auto;background:var(--soft);border:2.5px solid var(--acc);color:var(--acc);font-weight:700">✨ ถาม AI ว่า “${esc(text)}” กี่แคล</button>`;
-const ROW_KEY = '<span class="tiny">🍞 คาร์บ · 🥩 โปรตีน · 🧀 ไขมัน · กด + บันทึก 1 ที่</span>';
+const ROW_KEY = '<span class="tiny">🍞 คาร์บ · 🥩 โปรตีน · 🧀 ไขมัน · กด + เลือกปริมาณก่อนบันทึก</span>';
 async function quickLog(food, meal, btn) {
   btn.disabled = true;
   try {
@@ -647,7 +647,7 @@ function renderAdd(meal) {
       ${text ? aiButton(text) + '<button id="new">+ เพิ่มเป็นเมนูใหม่</button>' : ''}`;
     if ($('#ai')) $('#ai').onclick = () => askAi(text, meal, () => renderAdd(meal));
     on('[data-open]', (el) => renderChosen(meal, list[el.dataset.open]));
-    on('[data-quick]', (el) => quickLog(list[el.dataset.quick], meal, el));
+    on('[data-quick]', (el) => renderChosen(meal, list[el.dataset.quick]));
     if ($('#new')) $('#new').onclick = () => renderNewFood(text, (f) => renderChosen(meal, f), () => renderAdd(meal));
   };
   $('#s').oninput = show;
@@ -807,7 +807,7 @@ function renderLibrary() {
     $('#grid').className = text ? 'card' : 'grid';
     $('#grid').innerHTML = text && list.length ? ROW_KEY + `<div>${foodRows(list.slice(0, 60))}</div>` : list.map((f, i) => `<button class="tile" data-f="${i}">${foodPic(f, 64)}<b>${esc(f.n)}</b><span class="tiny">${num(f.k)} kcal${perText(f)}${(f.prod && f.c !== -1) || f.menu ? ' · แชร์' : ''}</span></button>`).join('') || '<span class="mute">ไม่พบ</span>';
     on('[data-f], [data-open]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.f ?? el.dataset.open]); });
-    on('[data-quick]', (el) => { S.day = today(); quickLog(list[el.dataset.quick], mealNow(), el); });
+    on('[data-quick]', (el) => { S.day = today(); S.tab = 'diary'; drawNav(); renderChosen(mealNow(), list[el.dataset.quick]); });
   };
   $('#s').oninput = show;
   on('[data-c]', (el) => { S.cat = Number(el.dataset.c); show(); });
