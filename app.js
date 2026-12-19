@@ -483,13 +483,15 @@ async function renderEditLog(row) {
   const oldBase = m[1], oldQty = Number(m[2]) || 1;
   let qty = oldQty;
   const serv = servOf(oldBase);
+  const baseW = () => (serv ? serv[0] : Number($('#bw')?.value) || 0);
   page(`<button class="link" id="back">‹ ไดอารี่</button><h1>แก้รายการ</h1>
     <div class="card center" id="hero" style="gap:8px"></div>
     <form class="card" id="ef">
       <label>ชื่อ<input name="name" required maxlength="105" value="${esc(oldBase)}"></label>
+      <label id="grl">กินไปกี่ ${serv ? serv[1] : 'กรัม'}<input id="gr" type="number" step="any" min="0" inputmode="decimal" placeholder="${serv ? '' : 'ใส่น้ำหนักต่อ 1 ที่ก่อน'}" style="font-size:20px;font-weight:700"></label>
+      ${serv ? '' : `<label>1 ที่ (จาน/ชาม) หนักกี่กรัม <span class="tiny">ใส่ครั้งเดียว แอปจำไว้ให้</span><input id="bw" type="number" step="any" min="1" max="5000" inputmode="decimal" placeholder="เช่น 250"></label>`}
       <div class="grid" style="--n:5;gap:6px">${[0.5, 1, 1.5, 2, 3].map((v) => `<button type="button" data-qp="${v}" style="padding:0 4px">${v === 0.5 ? '½' : v === 1.5 ? '1½' : v}</button>`).join('')}</div>
-      <div class="row"><span class="grow">จำนวน (จาน/ชิ้น/ขวด)</span><button type="button" id="m" aria-label="ลดจำนวน">−</button><input id="q" type="number" step="any" min="0.01" max="100" inputmode="decimal" style="width:84px;text-align:center;font-weight:700" aria-label="จำนวน"><button type="button" id="p" aria-label="เพิ่มจำนวน">+</button></div>
-      ${serv ? `<label>หรือกี่ ${serv[1]} (ฉลาก ${num(serv[0])} ${serv[1]})<input id="gr" type="number" step="any" min="0" inputmode="decimal"></label>` : ''}
+      <div class="row"><span class="grow">หรือนับเป็นที่ (จาน/ชิ้น/ขวด)</span><button type="button" id="m" aria-label="ลดจำนวน">−</button><input id="q" type="number" step="any" min="0.01" max="100" inputmode="decimal" style="width:84px;text-align:center;font-weight:700" aria-label="จำนวน"><button type="button" id="p" aria-label="เพิ่มจำนวน">+</button></div>
       <label>แคลรวม (kcal)<input name="kcal" type="number" inputmode="numeric" min="0" max="10000" required value="${row.kcal}"></label>
       <span class="mute">กินมื้อไหน</span>
       <div class="grid" style="--n:4;gap:6px">${MEALS.map((t, i) => `<button type="button" data-meal="${i}" style="padding:0 4px">${t}</button>`).join('')}</div>
@@ -526,19 +528,20 @@ async function renderEditLog(row) {
   const set = (next) => {
     qty = Math.round(next * 1000) / 1000;
     if (document.activeElement !== $('#q')) $('#q').value = qty;
-    if (serv && document.activeElement !== $('#gr')) $('#gr').value = Math.round(qty * serv[0] * 10) / 10;
+    if (baseW() > 0 && document.activeElement !== $('#gr')) $('#gr').value = Math.round(qty * baseW() * 10) / 10;
     form.kcal.value = Math.min(10000, Math.round(perOne * qty));
     drawNutri();
     drawHero();
   };
   $('#q').value = qty;
-  if (serv) $('#gr').value = Math.round(qty * serv[0] * 10) / 10;
+  if (baseW() > 0) $('#gr').value = Math.round(qty * baseW() * 10) / 10;
   drawNutri();
   drawHero();
   on('[data-qp]', (el) => set(Number(el.dataset.qp)));
   on('[data-meal]', (el) => { form.meal.value = el.dataset.meal; drawHero(); });
   $('#q').oninput = () => { const v = Number($('#q').value); if (v > 0 && v <= 100) set(v); };
-  if (serv) $('#gr').oninput = () => { const v = Number($('#gr').value) / serv[0]; if (v > 0 && v <= 100) set(v); };
+  $('#gr').oninput = () => { const v = Number($('#gr').value) / baseW(); if (v > 0 && v <= 100) set(v); };
+  if ($('#bw')) $('#bw').oninput = () => { if (baseW() > 0) { $('#gr').placeholder = ''; $('#gr').value = Math.round(qty * baseW() * 10) / 10; } };
   $('#m').onclick = () => set(Math.max(0.25, qty - (qty <= 1 ? 0.25 : 0.5)));
   $('#p').onclick = () => set(Math.min(100, qty + (qty < 1 ? 0.25 : 0.5)));
   $('#back').onclick = renderDiary;
@@ -557,6 +560,10 @@ async function renderEditLog(row) {
       }
       await q(db.from('food_logs').update({ name: base + (qty !== 1 ? ` (×${qty})` : ''), kcal: Math.round(Number(form.kcal.value)), meal: Number(form.meal.value) }).eq('id', row.id));
       if (form.time.value !== oldTime) await setTime(row, form.time.value);
+      if (!serv && baseW() > 0) {
+        S.myServ = { ...(await kvGet('myserv', {})), [base]: [Math.round(baseW() * 10) / 10, 'กรัม'] };
+        await kvSet('myserv', S.myServ);
+      }
       toast('แก้แล้ว');
       renderDiary();
     } catch {
