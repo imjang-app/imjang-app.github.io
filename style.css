@@ -88,3 +88,7 @@ nav .orb{width:68px;height:68px;border-radius:34px;background:var(--acc);color:v
 .chip{background:var(--soft);border:1.5px solid var(--line);border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600}
 @keyframes pop{0%{transform:scale(.85)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
 .pop{display:inline-block;animation:pop .3s ease-out}
+
+@keyframes flicker{0%,100%{transform:scale(1) rotate(-2deg)}50%{transform:scale(1.08) rotate(2deg)}}
+.flame{display:inline-block;transform-origin:50% 90%;animation:flicker 1.6s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.flame{animation:none}}

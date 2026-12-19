@@ -333,6 +333,7 @@ async function renderHome() {
     if ($('#wp')) { $('#wp').onclick = () => setWater(glasses + 1); $('#wm').onclick = () => setWater(glasses - 1); }
   };
   page(`${header('วันนี้', thDate(day) + ' · ' + esc(S.me.username))}
+    <button type="button" class="card plain" id="fire" style="text-align:left;width:100%;display:block"></button>
     <div class="card"><div id="big" class="col"></div><div class="dots">${[0, 1].map((i) => `<button class="plain" data-pg="${i}" aria-label="หน้า ${i + 1}" style="width:44px"><i></i></button>`).join('')}</div></div>
     <div class="card" id="todaylog" role="button" tabindex="0" style="cursor:pointer"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal ›</span></div>
     ${foods.map((x) => `<div class="row">${logPic(x.name, 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div>${times[x.id] ? `<div class="tiny">${esc(times[x.id])} น.</div>` : ''}</div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
@@ -344,6 +345,7 @@ async function renderHome() {
     ${installed() ? '' : '<button id="how">วิธีเอาแอปไว้หน้าจอโฮม</button>'}
     <div class="grid"><button class="pri" id="add">${ui('log')} บันทึก</button><button id="lib">${ui('book')} คลังอาหาร</button></div>`);
   timer = setInterval(tickIf, 1000);
+  drawFire().catch(() => {});
   $('#todaylog').onclick = () => { S.day = today(); go('diary'); };
   $('#otherdays').onclick = () => { S.day = addDays(today(), -1); go('diary'); };
   $('#todaylog').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } };
@@ -936,6 +938,32 @@ function renderMe() {
     await db.auth.signOut();
     location.reload();
   };
+}
+
+// เติมไฟ: เข้ามาบันทึกอาหารติดกันทุกวัน ไฟยิ่งลุก · วันนี้ยังไม่จดไม่เป็นไร ไฟดับเมื่อขาดทั้งวัน
+const FIRE_STEPS = [[0, 'ยังไม่มีไฟ', 'จดมื้อแรกเพื่อจุดไฟ'], [1, 'ไฟเริ่มติด', 'จดต่อเนื่องถึง 3 วัน ไฟจะลุกขึ้น'], [3, 'ไฟกำลังลุก', 'ถึง 7 วัน ไฟจะลุกแรง'], [7, 'ไฟลุกแรง', 'ถึง 14 วัน ไฟจะโชน'], [14, 'ไฟโชน', 'ถึง 30 วัน เป็นไฟไม่มีวันดับ'], [30, 'ไฟไม่มีวันดับ', 'ไฟสูงสุดแล้ว รักษาไว้นะ']];
+async function drawFire() {
+  const box = $('#fire');
+  if (!box) return;
+  const view = S.view;
+  const rows = await q(mine('food_logs', 'day').gte('day', addDays(today(), -400)));
+  if (view !== S.view || !$('#fire')) return;
+  const days = new Set(rows.map((x) => x.day)), t = today(), doneToday = days.has(t);
+  let streak = 0, d = doneToday ? t : addDays(t, -1);
+  while (days.has(d)) { streak++; d = addDays(d, -1); }
+  let best = 0, run = 0;
+  [...days].sort().forEach((x, i, a) => { run = i && addDays(a[i - 1], 1) === x ? run + 1 : 1; best = Math.max(best, run); });
+  const lv = FIRE_STEPS.reduce((a, x, i) => (streak >= x[0] ? i : a), 0), step = FIRE_STEPS[lv], next = FIRE_STEPS[lv + 1];
+  const frac = next ? (streak - step[0]) / (next[0] - step[0]) : 1;
+  const size = [30, 34, 40, 46, 52, 58][lv];
+  const week = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6));
+  const sub = !streak ? step[2] : doneToday ? `วันนี้เติมไฟแล้ว · ${step[2]}` : 'วันนี้ยังไม่ได้เติมไฟ จดมื้อเดียวก็พอ ไม่งั้นไฟจะดับ';
+  box.innerHTML = `<div class="row" style="gap:12px"><span class="${streak ? 'flame' : ''}" style="font-size:${size}px;line-height:1;${streak ? '' : 'filter:grayscale(1);opacity:.45'}" aria-hidden="true">🔥</span>
+    <div class="col grow" style="gap:2px"><div class="between"><b>${streak ? `ไฟติด ${num(streak)} วันแล้ว` : step[1]}</b><span class="tiny">${streak ? step[1] : ''}${best > streak ? ` · สูงสุด ${num(best)} วัน` : ''}</span></div>
+    <div class="bar" style="width:100%;height:8px"><i style="width:${Math.max(4, Math.round(frac * 100))}%;background:linear-gradient(90deg,#F6A623,#D6313D)"></i></div>
+    <span class="tiny">${sub}</span></div></div>
+    <div class="row" style="gap:6px;justify-content:center;margin-top:6px">${week.map((x) => `<span title="${x}" aria-label="${x}: ${days.has(x) ? 'จดแล้ว' : 'ยังไม่จด'}" style="font-size:18px;${days.has(x) ? '' : 'filter:grayscale(1);opacity:.3'}">🔥</span>`).join('')}</div>`;
+  box.onclick = () => { if (!doneToday) { const b = $('#add'); if (b) b.click(); } else { S.day = t; go('diary'); } };
 }
 
 async function renderFriends() {
