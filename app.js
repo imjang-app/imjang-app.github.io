@@ -335,7 +335,7 @@ async function renderHome() {
     if ($('#wp')) { $('#wp').onclick = () => setWater(glasses + 1); $('#wm').onclick = () => setWater(glasses - 1); }
   };
   page(`${header('วันนี้', thDate(day) + ' · ' + esc(S.me.username))}
-    <button type="button" class="card plain" id="fire" style="text-align:left;width:100%;display:block"></button>
+    <div class="card" id="fire" role="button" tabindex="0" style="cursor:pointer"></div>
     <div class="card"><div id="big" class="col"></div><div class="dots">${[0, 1].map((i) => `<button class="plain" data-pg="${i}" aria-label="หน้า ${i + 1}" style="width:44px"><i></i></button>`).join('')}</div></div>
     <button type="button" class="pri" id="ifact" style="min-height:48px"></button>
     <div class="card" id="todaylog" role="button" tabindex="0" style="cursor:pointer"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal ›</span></div>
@@ -969,8 +969,9 @@ async function drawFire() {
     <div class="row" style="gap:10px;align-items:flex-end"><span class="${streak ? 'flame' : ''}" style="font-size:44px;line-height:1;${streak ? '' : 'filter:grayscale(1);opacity:.45'}" aria-hidden="true">🔥</span><b style="font-size:40px;line-height:1">${num(streak)}</b><span style="padding-bottom:4px">วัน</span><span class="tiny grow" style="text-align:right;padding-bottom:6px">${step[1]}</span></div>
     <div class="bar" style="width:100%;height:8px;margin:8px 0 4px"><i style="width:${Math.max(4, Math.round(frac * 100))}%;background:linear-gradient(90deg,#F6A623,#D6313D)"></i></div>
     <span class="tiny">${sub}</span>
-    <div class="grid" style="--n:2;margin:12px 0 8px"><div class="col" style="gap:0"><b style="font-size:20px">${num(best)} วัน</b><span class="tiny">บันทึกอาหารนานที่สุด</span></div><div class="col" style="gap:0"><b style="font-size:20px">${num(bestW)} วัน</b><span class="tiny">บันทึกน้ำหนักนานที่สุด</span></div></div>
+    <div class="grid" style="--n:2;margin:12px 0 8px"><div class="col center" style="gap:0"><b style="font-size:20px">${num(best)} วัน</b><span class="tiny">บันทึกอาหารนานที่สุด</span></div><div class="col center" style="gap:0"><b style="font-size:20px">${num(bestW)} วัน</b><span class="tiny">บันทึกน้ำหนักนานที่สุด</span></div></div>
     <div class="row" style="gap:2px;border-top:1.5px solid var(--line);padding-top:10px">${week.map(ring).join('')}</div>`;
+  box.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); box.click(); } };
   box.onclick = () => { if (!doneToday) { const b = $('#add'); if (b) b.click(); } else { S.day = t; go('diary'); } };
 }
 
