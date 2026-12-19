@@ -308,6 +308,8 @@ async function renderHome() {
     if (!el) return;
     const p = fastPhase(fast, Date.now());
     el.innerHTML = homeRing(p.fraction, fastBig(p), 32) + `<span style="font-size:12px">${p.label}</span><span class="tiny">IF ${FASTS[fast.plan][0]} ›</span>`;
+    const b = $('#ifact');
+    if (b) { const fasting = !p.idle && !p.eating; b.textContent = fasting ? '🍽 เริ่มกิน' : '⏸ เริ่มอดอาหาร'; b.dataset.k = fasting ? 'eat' : 'fast'; }
   };
   const draw = () => {
     // สองหน้าวางเรียงกัน ปัดซ้ายขวาได้
@@ -335,6 +337,7 @@ async function renderHome() {
   page(`${header('วันนี้', thDate(day) + ' · ' + esc(S.me.username))}
     <button type="button" class="card plain" id="fire" style="text-align:left;width:100%;display:block"></button>
     <div class="card"><div id="big" class="col"></div><div class="dots">${[0, 1].map((i) => `<button class="plain" data-pg="${i}" aria-label="หน้า ${i + 1}" style="width:44px"><i></i></button>`).join('')}</div></div>
+    <button type="button" class="pri" id="ifact" style="min-height:48px"></button>
     <div class="card" id="todaylog" role="button" tabindex="0" style="cursor:pointer"><div class="between"><h2>วันนี้กินอะไรไปแล้ว</h2><span class="acc">${num(eaten)} kcal ›</span></div>
     ${foods.map((x) => `<div class="row">${logPic(x.name, 44)}<div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.name)}</div>${times[x.id] ? `<div class="tiny">${esc(times[x.id])} น.</div>` : ''}</div><b>${num(x.kcal)}</b></div>`).join('') || '<span class="mute">ยังไม่ได้บันทึก</span>'}</div>
     <button type="button" id="otherdays">📅 ดูที่กินวันอื่น</button>
@@ -345,6 +348,7 @@ async function renderHome() {
     ${installed() ? '' : '<button id="how">วิธีเอาแอปไว้หน้าจอโฮม</button>'}
     <div class="grid"><button class="pri" id="add">${ui('log')} บันทึก</button><button id="lib">${ui('book')} คลังอาหาร</button></div>`);
   timer = setInterval(tickIf, 1000);
+  $('#ifact').onclick = async (e) => { const b = e.currentTarget; b.disabled = true; try { await ifStart(fast, b.dataset.k || 'fast'); } catch { toast('ไม่สำเร็จ ลองใหม่อีกครั้ง'); } b.disabled = false; tickIf(); };
   drawFire().catch(() => {});
   $('#todaylog').onclick = () => { S.day = today(); go('diary'); };
   $('#otherdays').onclick = () => { S.day = addDays(today(), -1); go('diary'); };
@@ -945,24 +949,28 @@ const FIRE_STEPS = [[0, 'ยังไม่มีไฟ', 'จดมื้อแ
 async function drawFire() {
   const box = $('#fire');
   if (!box) return;
-  const view = S.view;
-  const rows = await q(mine('food_logs', 'day').gte('day', addDays(today(), -400)));
+  const view = S.view, t = today();
+  const months = [t.slice(0, 7)];
+  for (let i = 0; i < 3; i++) months.push(addDays(months[i] + '-01', -1).slice(0, 7));
+  const [rows, ...ws] = await Promise.all([q(mine('food_logs', 'day').gte('day', addDays(t, -400))), ...months.map((m) => kvGet('weight:' + m, {}).catch(() => ({})))]);
   if (view !== S.view || !$('#fire')) return;
-  const days = new Set(rows.map((x) => x.day)), t = today(), doneToday = days.has(t);
+  const days = new Set(rows.map((x) => x.day)), doneToday = days.has(t);
+  const wdays = new Set(Object.entries(Object.assign({}, ...ws)).filter(([, v]) => v).map(([d]) => d));
+  const longest = (set) => { let best = 0, run = 0; [...set].sort().forEach((x, i, a) => { run = i && addDays(a[i - 1], 1) === x ? run + 1 : 1; best = Math.max(best, run); }); return best; };
   let streak = 0, d = doneToday ? t : addDays(t, -1);
   while (days.has(d)) { streak++; d = addDays(d, -1); }
-  let best = 0, run = 0;
-  [...days].sort().forEach((x, i, a) => { run = i && addDays(a[i - 1], 1) === x ? run + 1 : 1; best = Math.max(best, run); });
+  const best = longest(days), bestW = longest(wdays);
   const lv = FIRE_STEPS.reduce((a, x, i) => (streak >= x[0] ? i : a), 0), step = FIRE_STEPS[lv], next = FIRE_STEPS[lv + 1];
   const frac = next ? (streak - step[0]) / (next[0] - step[0]) : 1;
-  const size = [30, 34, 40, 46, 52, 58][lv];
-  const week = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6));
+  const week = Array.from({ length: 7 }, (_, i) => addDays(monday(t), i));
   const sub = !streak ? step[2] : doneToday ? `วันนี้เติมไฟแล้ว · ${step[2]}` : 'วันนี้ยังไม่ได้เติมไฟ จดมื้อเดียวก็พอ ไม่งั้นไฟจะดับ';
-  box.innerHTML = `<div class="row" style="gap:12px"><span class="${streak ? 'flame' : ''}" style="font-size:${size}px;line-height:1;${streak ? '' : 'filter:grayscale(1);opacity:.45'}" aria-hidden="true">🔥</span>
-    <div class="col grow" style="gap:2px"><div class="between"><b>${streak ? `ไฟติด ${num(streak)} วันแล้ว` : step[1]}</b><span class="tiny">${streak ? step[1] : ''}${best > streak ? ` · สูงสุด ${num(best)} วัน` : ''}</span></div>
-    <div class="bar" style="width:100%;height:8px"><i style="width:${Math.max(4, Math.round(frac * 100))}%;background:linear-gradient(90deg,#F6A623,#D6313D)"></i></div>
-    <span class="tiny">${sub}</span></div></div>
-    <div class="row" style="gap:6px;justify-content:center;margin-top:6px">${week.map((x) => `<span title="${x}" aria-label="${x}: ${days.has(x) ? 'จดแล้ว' : 'ยังไม่จด'}" style="font-size:18px;${days.has(x) ? '' : 'filter:grayscale(1);opacity:.3'}">🔥</span>`).join('')}</div>`;
+  const ring = (x, i) => { const on = days.has(x), now = x === t; return `<div class="col center" style="gap:4px;flex:1;min-width:0"><span aria-label="${x}: ${on ? 'จดแล้ว' : 'ยังไม่จด'}" style="width:40px;height:40px;border-radius:50%;box-sizing:border-box;border:5px solid ${on ? '#E8833A' : 'var(--line)'};background:${on ? '#FFF1E4' : 'transparent'};display:flex;align-items:center;justify-content:center;font-size:${on ? 17 : 13}px;font-weight:600;color:${now ? '#D6313D' : 'var(--mute)'}">${on ? '🔥' : WD[i]}</span><span class="tiny" style="${now ? 'color:#D6313D;font-weight:700' : ''}">${at(x).getDate()}</span></div>`; };
+  box.innerHTML = `<h2 style="margin:0 0 8px">สถิติบันทึกต่อเนื่อง</h2>
+    <div class="row" style="gap:10px;align-items:flex-end"><span class="${streak ? 'flame' : ''}" style="font-size:44px;line-height:1;${streak ? '' : 'filter:grayscale(1);opacity:.45'}" aria-hidden="true">🔥</span><b style="font-size:40px;line-height:1">${num(streak)}</b><span style="padding-bottom:4px">วัน</span><span class="tiny grow" style="text-align:right;padding-bottom:6px">${step[1]}</span></div>
+    <div class="bar" style="width:100%;height:8px;margin:8px 0 4px"><i style="width:${Math.max(4, Math.round(frac * 100))}%;background:linear-gradient(90deg,#F6A623,#D6313D)"></i></div>
+    <span class="tiny">${sub}</span>
+    <div class="grid" style="--n:2;margin:12px 0 8px"><div class="col" style="gap:0"><b style="font-size:20px">${num(best)} วัน</b><span class="tiny">บันทึกอาหารนานที่สุด</span></div><div class="col" style="gap:0"><b style="font-size:20px">${num(bestW)} วัน</b><span class="tiny">บันทึกน้ำหนักนานที่สุด</span></div></div>
+    <div class="row" style="gap:2px;border-top:1.5px solid var(--line);padding-top:10px">${week.map(ring).join('')}</div>`;
   box.onclick = () => { if (!doneToday) { const b = $('#add'); if (b) b.click(); } else { S.day = t; go('diary'); } };
 }
 

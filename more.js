@@ -511,7 +511,8 @@ async function renderFasting() {
     <div class="card center" id="clock"></div>
     <div class="mute center">${active ? `กินได้ ${hm(f.first)} – ${hm(f.first + (24 - hours) * H)} แล้วอดถึง ${hm(f.first + 24 * H)}` : `บันทึกอาหารมื้อแรกแล้วจะเริ่มนับ กิน ${24 - hours} ชม. อด ${hours} ชม.`}</div>
     <label class="between" style="flex-direction:row">มื้อแรกกินตอน<input type="time" id="first" style="width:auto" value="${active ? hm(f.first) : ''}"></label>
-    ${active ? '<button id="reset">ล้างเวลา</button>' : '<button class="pri" id="now">เริ่มจับเวลาตอนนี้</button>'}
+    <div class="grid" style="--n:2;gap:8px"><button class="pri" id="gofast">⏸ เริ่มอดอาหาร</button><button class="pri" id="goeat">🍽 เริ่มกิน</button></div>
+    ${active ? '<button id="reset">ล้างเวลา</button>' : ''}
     <button id="alert">${alerting ? 'แจ้งเตือนเริ่มกิน / เริ่มอด: เปิดอยู่ (แตะเพื่อปิด)' : 'เปิดแจ้งเตือนเริ่มกิน / เริ่มอด'}</button>
     <div class="warn">ไม่เหมาะกับคนอายุต่ำกว่า 18 ปี ตั้งครรภ์หรือให้นม มีประวัติความผิดปกติของการกิน หรือเป็นเบาหวาน ถ้าเวียนหัวหรือไม่สบายให้หยุดแล้วกินอาหาร</div>`);
   const tick = () => {
@@ -530,7 +531,8 @@ async function renderFasting() {
     if (d > Date.now()) d.setDate(d.getDate() - 1);
     put({ first: d.getTime() });
   };
-  if ($('#now')) $('#now').onclick = () => put({ first: Date.now() });
+  $('#gofast').onclick = async () => { await ifStart(f, 'fast'); renderFasting(); };
+  $('#goeat').onclick = async () => { await ifStart(f, 'eat'); renderFasting(); };
   if ($('#reset')) $('#reset').onclick = () => put({ first: null });
   $('#alert').onclick = async () => {
     if (alerting) return put({ notify: false });
@@ -547,6 +549,14 @@ function fastPhase(f, now) {
   return into < eat
     ? { eating: true, left: eat - into, fraction: into / eat, label: 'เหลือเวลากิน' }
     : { left: 24 * H - into, fraction: (into - eat) / (24 * H - eat), label: 'เหลือเวลาอด' };
+}
+// เริ่มอดทันที = ทำเหมือนช่วงกินเพิ่งจบ · เริ่มกินทันที = เริ่มช่วงกินตอนนี้ (ใช้ได้ทั้งหน้าหลักและหน้า IF)
+async function ifStart(f, kind) {
+  const H = 3600000, eat = (24 - FASTS[f.plan ?? 2][1]) * H;
+  const first = kind === 'fast' ? Date.now() - eat : Date.now();
+  await kvSet('if', { ...f, plan: f.plan ?? 2, first });
+  f.first = first;
+  toast(kind === 'fast' ? 'เริ่มอดอาหารแล้ว' : 'เริ่มกินแล้ว');
 }
 const fastBig = (p) => {
   if (p.idle) return '--:--';
