@@ -462,8 +462,12 @@ function bindLabel(form, after = () => {}) {
 // หนึ่งหน่วยบริโภคของสินค้าที่เพิ่มจากฉลาก: [จำนวน, 'กรัม' | 'มล.'] หรือ null
 function servOf(name) {
   const v = S.myServ?.[name] || (S.menus || []).find((m) => m.name === name)?.items?.[0]?.serv;
-  return Array.isArray(v) && Number(v[0]) > 0 && ['กรัม', 'มล.'].includes(v[1]) ? [Number(v[0]), v[1]] : null;
+  const unit = Array.isArray(v) ? String(v[1] ?? '').replace(/[^\u0E00-\u0E7Fa-zA-Z0-9 .]/g, '').trim().slice(0, 14) : '';
+  return unit && Number(v[0]) > 0 ? [Number(v[0]), unit] : null;
 }
+// หน่วยที่เลือกได้ในฟอร์มสินค้า: กรัม/มล. หรือหน่วยนับ (1 ปีก, 1 ชิ้น ...)
+const SERV_UNITS = ['กรัม', 'มล.', 'ปีก', 'ชิ้น', 'ชิ้นใหญ่', 'ถ้วย', 'แก้ว', 'ขวด', 'กระป๋อง', 'กล่อง', 'ซอง', 'ห่อ', 'แท่ง', 'แผ่น', 'ลูก', 'ฟอง', 'ไม้', 'ตัว', 'ที่', 'จาน', 'ชาม', 'ช้อนโต๊ะ', 'ทัพพี'];
+const isMeasure = (u) => u === 'กรัม' || u === 'มล.';
 const perText = (f) => { const v = servOf(f.n); return v ? ` / ${num(v[0])} ${v[1]}` : ''; };
 // สินค้าไม่มีบาร์โค้ด: ถ่ายฉลาก ตรวจตัวเลข ตั้งชื่อ แล้วเก็บเป็นเมนู
 // ถาม AI ว่าเมนูนี้กี่แคล แล้วเปิดฟอร์มที่เติมค่าไว้ให้ตรวจก่อนบันทึก
@@ -494,7 +498,8 @@ function renderLabelFood(meal, back, ai = null) {
   page(`<button class="link" id="back">‹ กลับ</button><h1>${ai ? '✨ AI ประมาณให้' : 'ถ่ายฉลากโภชนาการ'}</h1>
     ${ai ? '<span class="mute center">ตัวเลขนี้ AI เดา อาจผิดได้ แก้ได้ก่อนกดบันทึก</span>' : labelPicker()}
     <form class="card" id="of"><label>ชื่อสินค้า<input name="name" required maxlength="80" placeholder="เช่น หมูกระจก"></label>
-      <div class="grid" style="--n:2"><label>1 หน่วยบริโภค เท่ากับ<input name="size" type="number" step="any" min="0" max="5000" inputmode="decimal" placeholder="เช่น 10"></label><label>หน่วย<select name="unit"><option>กรัม</option><option>มล.</option></select></label></div>
+      <div class="grid" style="--n:2"><label>1 หน่วยบริโภค เท่ากับ<input name="size" type="number" step="any" min="0" max="5000" inputmode="decimal" placeholder="เช่น 10"></label><label>หน่วย<select name="unit">${SERV_UNITS.map((u) => `<option>${u}</option>`).join('')}<option value="__other">อื่น ๆ (พิมพ์เอง)</option></select></label></div>
+      <input name="unitx" maxlength="12" placeholder="พิมพ์หน่วยเอง เช่น ซี่ ชุด" hidden aria-label="หน่วยที่พิมพ์เอง">
       <span class="mute" id="sizehint"></span>
       <h2>ค่าต่อหนึ่งหน่วยบริโภค</h2>
       <div class="grid">${field('kcal', 'พลังงาน (kcal)', true)}${field('protein', 'โปรตีน (g)')}${field('carb', 'คาร์บ (g)')}${field('fat', 'ไขมัน (g)')}${field('sugar', 'น้ำตาล (g)')}${field('sodium', 'โซเดียม (mg)')}${field('chol', 'คอเลสเตอรอล (mg)')}${field('fiber', 'ใยอาหาร (g)')}</div>
@@ -504,9 +509,11 @@ function renderLabelFood(meal, back, ai = null) {
   newView();
   $('#back').onclick = back;
   const form = $('#of');
+  const unitOf = (f) => (f.namedItem('unit').value === '__other' ? f.namedItem('unitx').value.replace(/[^\u0E00-\u0E7Fa-zA-Z0-9 .]/g, '').trim().slice(0, 12) : f.namedItem('unit').value);
   const hint = () => {
-    const f = form.elements, g = Number(f.namedItem('size').value), k = Number(f.namedItem('kcal').value), u = f.namedItem('unit').value;
-    $('#sizehint').textContent = g > 0 && k > 0 ? `แอปจะขึ้นว่า ${num(k)} kcal ต่อ ${num(g)} ${u} (100 ${u} = ${num(Math.round((k * 100) / g))} kcal)` : 'ดูบนฉลากตรง “หนึ่งหน่วยบริโภค” จะได้รู้ว่าแคลนี้ต่อกี่กรัม';
+    const f = form.elements, g = Number(f.namedItem('size').value), k = Number(f.namedItem('kcal').value), u = unitOf(f);
+    f.namedItem('unitx').hidden = f.namedItem('unit').value !== '__other';
+    $('#sizehint').textContent = g > 0 && k > 0 && u ? `แอปจะขึ้นว่า ${num(k)} kcal ต่อ ${num(g)} ${u}${isMeasure(u) ? ` (100 ${u} = ${num(Math.round((k * 100) / g))} kcal)` : ''}` : 'ดูบนฉลากตรง “หนึ่งหน่วยบริโภค” หรือถ้าเป็นของนับได้ เช่น ปีกไก่ ใส่ 1 แล้วเลือกหน่วย “ปีก”';
   };
   form.oninput = hint;
   if (ai) {
@@ -548,7 +555,7 @@ function renderLabelFood(meal, back, ai = null) {
         S.myNU = { ...(await kvGet('mynu', {})), [name]: nu };
         await kvSet('mynu', S.myNU);
       }
-      const serv = n('size') > 0 ? [n('size'), f.namedItem('unit').value] : null;
+      const serv = n('size') > 0 && unitOf(f) ? [n('size'), unitOf(f)] : null;
       if (serv) {
         S.myServ = { ...(await kvGet('myserv', {})), [name]: serv };
         await kvSet('myserv', S.myServ);

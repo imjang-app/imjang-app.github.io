@@ -489,7 +489,7 @@ async function renderEditLog(row) {
       <label>ชื่อ<input name="name" required maxlength="105" value="${esc(oldBase)}"></label>
       <div class="grid" style="--n:5;gap:6px">${[0.5, 1, 1.5, 2, 3].map((v) => `<button type="button" data-qp="${v}" style="padding:0 4px">${v === 0.5 ? '½' : v === 1.5 ? '1½' : v}</button>`).join('')}</div>
       <div class="row"><span class="grow">จำนวน (จาน/ชิ้น/ขวด)</span><button type="button" id="m" aria-label="ลดจำนวน">−</button><input id="q" type="number" step="any" min="0.01" max="100" inputmode="decimal" style="width:84px;text-align:center;font-weight:700" aria-label="จำนวน"><button type="button" id="p" aria-label="เพิ่มจำนวน">+</button></div>
-      ${serv ? `<label>หรือกี่${serv[1]} (ฉลาก ${num(serv[0])} ${serv[1]})<input id="gr" type="number" step="any" min="0" inputmode="decimal"></label>` : ''}
+      ${serv ? `<label>หรือกี่ ${serv[1]} (ฉลาก ${num(serv[0])} ${serv[1]})<input id="gr" type="number" step="any" min="0" inputmode="decimal"></label>` : ''}
       <label>แคลรวม (kcal)<input name="kcal" type="number" inputmode="numeric" min="0" max="10000" required value="${row.kcal}"></label>
       <span class="mute">กินมื้อไหน</span>
       <div class="grid" style="--n:4;gap:6px">${MEALS.map((t, i) => `<button type="button" data-meal="${i}" style="padding:0 4px">${t}</button>`).join('')}</div>
@@ -655,7 +655,7 @@ function renderChosen(meal, food) {
     ${food.menu && !serv ? ingButton('fork', 'ของฉันใส่ไม่เท่านี้ ปรับวัตถุดิบ') : ''}
     ${!mineRow && !food.once && !drink && FOODS.some((x) => x.n === food.n) ? ingButton('custom', 'ทำเอง? แก้หรือเพิ่มวัตถุดิบ') : ''}
     ${tops.length ? `<span class="mute">ท็อปปิ้ง (แตะซ้ำได้ 2)</span><div id="tops" style="display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain">${tops.map((t, i) => `<button class="tile" data-t="${i}" style="flex:0 0 auto;white-space:nowrap;padding:10px 16px"></button>`).join('')}</div>` : ''}
-    ${serv ? `<label>กินไปกี่${serv[1] === 'มล.' ? ' มล.' : 'กรัม'}<input id="grams" type="number" step="any" min="0" inputmode="decimal" value="${serv[0]}"></label>` : `<span class="mute">กินไปเท่าไร</span>${portionButtons()}`}
+    ${serv ? `<label>กินไปกี่ ${serv[1]}<input id="grams" type="number" step="any" min="0" inputmode="decimal" value="${serv[0]}"></label>` : `<span class="mute">กินไปเท่าไร</span>${portionButtons()}`}
     <div class="row"><span class="grow">${serv ? 'หรือนับเป็นหน่วยบริโภค' : 'หรือปรับเอง'}</span><button id="m" aria-label="ลดจำนวน">−</button><b id="q"></b><button id="p" aria-label="เพิ่มจำนวน">+</button></div>
     ${whenFields(meal)}
     <button class="pri" id="save">บันทึก</button>
